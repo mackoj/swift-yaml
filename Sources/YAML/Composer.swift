@@ -60,7 +60,10 @@ struct Composer: ~Copyable {
     /// Collections still being composed are kept on an explicit stack rather than the call stack, so the nesting
     /// depth is bounded by ``YAMLLimits/maxDepth`` alone, never by the size of the thread's stack.
     private mutating func compose(_ first: YAMLEvent) throws(YAMLError) -> (node: YAMLNode, size: Int) {
-        var open: [OpenCollection] = []
+        // The innermost open collection is kept apart from its ancestors so that adding to it, the common case,
+        // mutates a local rather than an array element.
+        var current: OpenCollection?
+        var ancestors: [OpenCollection] = []
         var event = first
         while true {
             var composed: (node: YAMLNode, size: Int)
@@ -69,19 +72,24 @@ struct Composer: ~Copyable {
                 composed = try alias(name, at: event)
             case .scalar(let value, let style, let anchor, let explicitTag):
                 composed = try scalar(value, style: style, anchor: anchor, explicitTag: explicitTag, at: event)
-            case .sequenceStart(_, let anchor, _), .mappingStart(_, let anchor, _):
+            case .sequenceStart(let style, let anchor, let tag), .mappingStart(let style, let anchor, let tag):
                 if let anchor { anchors[anchor] = .some(nil) }
-                open.append(OpenCollection(event))
+                if let parent = current.take() { ancestors.append(parent) }
+                var isSequence = false
+                if case .sequenceStart = event.kind { isSequence = true }
+                current = OpenCollection(
+                    isSequence: isSequence, style: style, anchor: anchor, explicitTag: tag, start: event.range.start)
                 event = try nextEvent()
                 continue
-            case .sequenceEnd where open.last?.isSequence == true,
-                .mappingEnd where open.last?.isAwaitingKey == true:
-                composed = close(open.removeLast(), at: event)
+            case .sequenceEnd where current?.isSequence == true,
+                .mappingEnd where current?.isAwaitingKey == true:
+                composed = close(current.take()!, at: event)
+                current = ancestors.popLast()
             default:
                 throw annotate(YAMLError(.composer, "expected a node", at: event.range.start))
             }
-            guard !open.isEmpty else { return composed }
-            open[open.count - 1].add(composed)
+            guard current != nil else { return composed }
+            current!.add(composed.node, size: composed.size)
             event = try nextEvent()
         }
     }
@@ -127,24 +135,22 @@ struct Composer: ~Copyable {
     }
 
     /// The node for a collection whose end event is `end`.
-    private mutating func close(_ collection: OpenCollection, at end: YAMLEvent) -> (node: YAMLNode, size: Int) {
-        let range = SourceRange(start: collection.start.range.start, end: end.range.end)
-        let node: YAMLNode
-        let anchor: String?
-        switch (collection.start.kind, collection.content) {
-        case (.sequenceStart(let style, let name, let explicitTag), .sequence(let elements)):
-            let tag = explicitTag.flatMap { $0 == .nonSpecific ? nil : $0 } ?? .seq
-            node = YAMLNode(.sequence(elements), tag: tag, anchor: name, collectionStyle: style, range: range)
-            anchor = name
-        case (.mappingStart(let style, let name, let explicitTag), .mapping(let pairs, _)):
-            let tag = explicitTag.flatMap { $0 == .nonSpecific ? nil : $0 } ?? .map
-            node = YAMLNode(.mapping(pairs), tag: tag, anchor: name, collectionStyle: style, range: range)
-            anchor = name
-        default:
-            preconditionFailure("an open collection starts with a collection start event")
+    private mutating func close(
+        _ collection: consuming OpenCollection, at end: YAMLEvent
+    ) -> (node: YAMLNode, size: Int) {
+        let range = SourceRange(start: collection.start, end: end.range.end)
+        let size = collection.size
+        let anchor = collection.anchor
+        let content: YAMLNode.Content
+        if collection.isSequence {
+            content = .sequence(collection.elements)
+        } else {
+            content = .mapping(collection.pairs)
         }
-        if let anchor { anchors[anchor] = (node, collection.size) }
-        return (node, collection.size)
+        let node = YAMLNode(
+            content, tag: collection.tag, anchor: anchor, collectionStyle: collection.style, range: range)
+        if let anchor { anchors[anchor] = (node, size) }
+        return (node, size)
     }
 
     fileprivate static func add(_ lhs: Int, _ rhs: Int) -> Int {
@@ -154,48 +160,41 @@ struct Composer: ~Copyable {
 }
 
 /// A sequence or mapping whose start event the composer has read but whose end event it has not.
+///
+/// A struct updated in place on the composer's stack, so appending a child never copies its arrays.
 private struct OpenCollection {
-    enum Content {
-        case sequence([YAMLNode])
-        /// The pairs so far, and the key of the pair whose value comes next.
-        case mapping([YAMLNode.Pair], key: YAMLNode?)
-    }
-
-    let start: YAMLEvent
-    var content: Content
+    let isSequence: Bool
+    let style: CollectionStyle
+    let anchor: String?
+    /// The explicit tag, or the kind's default.
+    let tag: YAMLTag
+    let start: SourceLocation
+    var elements: [YAMLNode] = []
+    var pairs: [YAMLNode.Pair] = []
+    /// The key of the pair whose value comes next.
+    var key: YAMLNode?
     /// The number of nodes the collection expands to so far, itself included.
     var size = 1
 
-    init(_ start: YAMLEvent) {
+    init(isSequence: Bool, style: CollectionStyle, anchor: String?, explicitTag: YAMLTag?, start: SourceLocation) {
+        self.isSequence = isSequence
+        self.style = style
+        self.anchor = anchor
+        tag = explicitTag.flatMap { $0 == .nonSpecific ? nil : $0 } ?? (isSequence ? .seq : .map)
         self.start = start
-        if case .sequenceStart = start.kind { content = .sequence([]) } else { content = .mapping([], key: nil) }
     }
 
-    var isSequence: Bool {
-        if case .sequence = content { return true }
-        return false
-    }
-
-    var isAwaitingKey: Bool {
-        if case .mapping(_, key: nil) = content { return true }
-        return false
-    }
+    var isAwaitingKey: Bool { !isSequence && key == nil }
 
     /// Adds the next element, key or value.
-    mutating func add(_ child: (node: YAMLNode, size: Int)) {
-        size = Composer.add(size, child.size)
-        // The placeholder assignments release `content`'s array first, so the append does not copy it.
-        switch content {
-        case .sequence(var elements):
-            content = .sequence([])
-            elements.append(child.node)
-            content = .sequence(elements)
-        case .mapping(let pairs, nil):
-            content = .mapping(pairs, key: child.node)
-        case .mapping(var pairs, let key?):
-            content = .mapping([], key: nil)
-            pairs.append(YAMLNode.Pair(key, child.node))
-            content = .mapping(pairs, key: nil)
+    mutating func add(_ node: consuming YAMLNode, size childSize: Int) {
+        size = Composer.add(size, childSize)
+        if isSequence {
+            elements.append(node)
+        } else if let key = key.take() {
+            pairs.append(YAMLNode.Pair(key, node))
+        } else {
+            key = node
         }
     }
 }
