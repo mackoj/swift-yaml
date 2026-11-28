@@ -73,6 +73,15 @@ struct DeepNestingTests {
         }
         #expect(roundTrips, "\(title)")
     }
+
+    @Test(arguments: inputs)
+    func decodeAndEncode(_ title: String, _ yaml: String) throws {
+        let roundTrips = try onSmallStack {
+            let value = try YAMLDecoder().decode(YAMLValue.self, from: yaml)
+            return try YAMLDecoder().decode(YAMLValue.self, from: YAMLEncoder().encode(value)) == value
+        }
+        #expect(roundTrips, "\(title)")
+    }
 }
 
 /// Runs `body` on a new thread with `size` bytes of stack and returns its result.
