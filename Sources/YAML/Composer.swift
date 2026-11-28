@@ -163,8 +163,11 @@ extension YAMLDocument {
         return try composer.singleDocument()
     }
 
-    /// Parses the only document of `bytes` (UTF-8, UTF-16 or UTF-32); `nil` for a stream without documents.
-    public static func parse(bytes: [UInt8], options: YAMLOptions = .default) throws(YAMLError) -> YAMLDocument? {
+    /// Parses the only document of `bytes` (UTF-8, UTF-16 or UTF-32; an array, a slice or `Data`); `nil` for a stream
+    /// without documents.
+    public static func parse(
+        bytes: some Collection<UInt8>, options: YAMLOptions = .default
+    ) throws(YAMLError) -> YAMLDocument? {
         var composer = Composer(YAMLParser(bytes: bytes, limits: options.limits), options: options)
         return try composer.singleDocument()
     }
@@ -178,7 +181,9 @@ extension YAMLDocument {
     }
 
     /// Parses every document of `bytes` (UTF-8, UTF-16 or UTF-32).
-    public static func parseAll(bytes: [UInt8], options: YAMLOptions = .default) throws(YAMLError) -> [YAMLDocument] {
+    public static func parseAll(
+        bytes: some Collection<UInt8>, options: YAMLOptions = .default
+    ) throws(YAMLError) -> [YAMLDocument] {
         var composer = Composer(YAMLParser(bytes: bytes, limits: options.limits), options: options)
         var documents: [YAMLDocument] = []
         while let document = try composer.nextDocument() { documents.append(document) }

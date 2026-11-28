@@ -200,8 +200,9 @@ extension YAMLValue {
         self = try Self.single(&composer)
     }
 
-    /// Parses the only document of `bytes` (UTF-8, UTF-16 or UTF-32). A stream without documents is `.null`.
-    public init(parsing bytes: [UInt8], options: YAMLOptions = .default) throws(YAMLError) {
+    /// Parses the only document of `bytes` (UTF-8, UTF-16 or UTF-32; an array, a slice or `Data`). A stream without
+    /// documents is `.null`.
+    public init(parsing bytes: some Collection<UInt8>, options: YAMLOptions = .default) throws(YAMLError) {
         var composer = Composer(YAMLParser(bytes: bytes, limits: options.limits), options: options)
         self = try Self.single(&composer)
     }
@@ -213,7 +214,9 @@ extension YAMLValue {
     }
 
     /// Parses every document of `bytes` (UTF-8, UTF-16 or UTF-32).
-    public static func parseAll(bytes: [UInt8], options: YAMLOptions = .default) throws(YAMLError) -> [YAMLValue] {
+    public static func parseAll(
+        bytes: some Collection<UInt8>, options: YAMLOptions = .default
+    ) throws(YAMLError) -> [YAMLValue] {
         var composer = Composer(YAMLParser(bytes: bytes, limits: options.limits), options: options)
         return try all(&composer)
     }

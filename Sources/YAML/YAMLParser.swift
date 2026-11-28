@@ -62,10 +62,10 @@ public struct YAMLParser: ~Copyable, Sendable {
         self.init(validatedUTF8: bytes, error: failure, limits: limits)
     }
 
-    /// Parses bytes in any of the encodings YAML allows.
-    public init(bytes: [UInt8], limits: YAMLLimits = .default) {
+    /// Parses bytes in any of the encodings YAML allows: an array, a slice, or Foundation's `Data`.
+    public init(bytes: some Collection<UInt8>, limits: YAMLLimits = .default) {
         do throws(YAMLError) {
-            self.init(validatedUTF8: try Input.utf8(from: bytes), error: nil, limits: limits)
+            self.init(validatedUTF8: try Input.utf8(from: Array(bytes)), error: nil, limits: limits)
         } catch {
             self.init(validatedUTF8: [], error: error, limits: limits)
         }
