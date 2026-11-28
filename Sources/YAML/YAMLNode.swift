@@ -75,13 +75,54 @@ public struct YAMLNode: Hashable, Sendable {
         self.init(.mapping(mapping), tag: tag, collectionStyle: style)
     }
 
+    // Both walk the nodes with a worklist rather than recursion, so no nesting depth can overflow the stack.
+
     public static func == (lhs: YAMLNode, rhs: YAMLNode) -> Bool {
-        lhs.tag == rhs.tag && lhs.content == rhs.content
+        guard lhs.tag == rhs.tag else { return false }
+        if case .scalar(let l) = lhs.content, case .scalar(let r) = rhs.content { return l == r }
+        var pending = [(lhs, rhs)]
+        while let (lhs, rhs) = pending.popLast() {
+            guard lhs.tag == rhs.tag else { return false }
+            switch (lhs.content, rhs.content) {
+            case (.scalar(let l), .scalar(let r)):
+                guard l == r else { return false }
+            case (.sequence(let l), .sequence(let r)):
+                guard l.count == r.count else { return false }
+                pending.append(contentsOf: zip(l, r))
+            case (.mapping(let l), .mapping(let r)):
+                guard l.count == r.count else { return false }
+                for (l, r) in zip(l, r) {
+                    pending.append((l.value, r.value))
+                    pending.append((l.key, r.key))
+                }
+            default:
+                return false
+            }
+        }
+        return true
     }
 
     public func hash(into hasher: inout Hasher) {
-        hasher.combine(tag)
-        hasher.combine(content)
+        var pending = [self]
+        while let node = pending.popLast() {
+            hasher.combine(node.tag)
+            switch node.content {
+            case .scalar(let scalar):
+                hasher.combine(0)
+                hasher.combine(scalar)
+            case .sequence(let elements):
+                hasher.combine(1)
+                hasher.combine(elements.count)
+                pending.append(contentsOf: elements)
+            case .mapping(let pairs):
+                hasher.combine(2)
+                hasher.combine(pairs.count)
+                for pair in pairs {
+                    pending.append(pair.value)
+                    pending.append(pair.key)
+                }
+            }
+        }
     }
 }
 

@@ -3,6 +3,9 @@
 /// The defaults accept any realistic document while defeating "billion laughs" alias bombs and stack exhaustion.
 public struct YAMLLimits: Hashable, Sendable {
     /// The deepest nesting of collections.
+    ///
+    /// Nested collections are composed, constructed, compared, hashed and emitted without recursion, so any depth up
+    /// to this one is safe on any thread, whatever the size of its stack.
     public var maxDepth: Int
     /// How many nodes alias expansion may produce when building a ``YAMLValue`` (each alias costs the size of the
     /// node it refers to).

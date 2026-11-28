@@ -168,7 +168,8 @@ b: 3
 ```
 
 `YAMLLimits` bounds nesting depth (512) and alias expansion (1,000,000 nodes), so a "billion laughs" document fails
-with `.limitExceeded` instead of exhausting memory.
+with `.limitExceeded` instead of exhausting memory. Nesting up to the limit is safe on any thread, including the
+512 KiB threads of Swift concurrency and Dispatch: nothing recurses per level of nesting.
 
 ### Concurrency
 
@@ -201,8 +202,10 @@ Yams' anchor and tag Codable strategies have no equivalent: work with `YAMLNode`
 ## Design
 
 `Input` (encoding detection) → `Scanner` (tokens, on UTF-8 bytes) → `YAMLParser` (events) → `Composer` (node graph)
-→ constructor (values). The emitter and the Codable bridge work on nodes. Parsing never recurses without a bound,
-never crashes on hostile input, and builds each `String` once.
+→ constructor (values). The emitter and the Codable bridge work on nodes. Composing, constructing, comparing, hashing
+and emitting walk nested collections with explicit stacks rather than recursion, so the nesting depth never depends on
+the size of the thread's stack; only your own `Codable` types recurse, through their `init(from:)` and
+`encode(to:)`. Parsing never crashes on hostile input and builds each `String` once.
 
 I chose not to depend on [swift-binary-parsing](https://github.com/apple/swift-binary-parsing): it requires the
 experimental `Lifetimes` feature, pulls in swift-syntax for its macros and targets binary formats. Its ideas are here:

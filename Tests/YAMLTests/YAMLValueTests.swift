@@ -83,6 +83,43 @@ struct YAMLValueTests {
         #expect(try YAMLValue(parsing: "<<: {a: 1}", options: .init(mergeKeys: false)) == ["<<": ["a": 1]])
     }
 
+    @Test func equalityIgnoresMappingOrderAtEveryLevel() throws {
+        let lhs = try YAMLValue(parsing: "{? [1, {a: 1, b: 2}]: x, ? {k: v}: y, s: !t {c: 1, d: 2}}")
+        let rhs = try YAMLValue(parsing: "{s: !t {d: 2, c: 1}, ? {k: v}: y, ? [1, {b: 2, a: 1}]: x}")
+        #expect(lhs == rhs)
+        #expect(lhs.hashValue == rhs.hashValue)
+        #expect(try lhs != YAMLValue(parsing: "{? [1, {a: 1, b: 3}]: x, ? {k: v}: y, s: !t {c: 1, d: 2}}"))
+        #expect(try lhs != YAMLValue(parsing: "{? [1, {a: 1, b: 2}]: x, ? {k: v}: z, s: !t {c: 1, d: 2}}"))
+        #expect(try lhs != YAMLValue(parsing: "{? [1, {a: 1, b: 2}]: x, ? {k: v}: y, s: !u {c: 1, d: 2}}"))
+        #expect(try YAMLValue(parsing: "[1, [2]]") != YAMLValue(parsing: "[1, 2]"))
+        #expect(try YAMLValue(parsing: "{a: .nan}") == YAMLValue(parsing: "{a: .nan}"))
+    }
+
+    @Test func nestedAndInvalidMergeKeys() throws {
+        // A merge source's own merge keys apply, its tag is ignored, and a later key in the mapping overrides.
+        let nested = "a: &a {x: 1}\nb: &b !thing {<<: *a, y: 2}\nc: {<<: *b, x: 3}"
+        #expect(try YAMLValue(parsing: nested)["c"] == ["x": 3, "y": 2])
+        #expect(try YAMLValue(parsing: "<<: []\na: 1") == ["a": 1])
+        #expect(try YAMLValue(parsing: "a: {<<: {<<: {x: 1}}}")["a"] == ["x": 1])
+        for invalid in ["<<: 1", "<<: [1]", "<<: [{a: 1}, [2]]"] {
+            let error = try #require(throws: YAMLError.self, "\(invalid)") { try YAMLValue(parsing: invalid) }
+            #expect(error.kind == .constructor)
+            #expect(error.message.contains("expected a mapping or a sequence of mappings to merge"))
+        }
+        // Errors follow document order: an invalid merge source after an invalid key is not reached.
+        let first = try #require(throws: YAMLError.self) { try YAMLValue(parsing: "!!int x: 1\n<<: 2") }
+        #expect(first.message.contains("!!int"))
+    }
+
+    @Test func duplicateKeysSkipTheirValues() throws {
+        // With .keepFirst, the value of a dropped duplicate is never constructed, so it cannot fail.
+        let yaml = "a: 1\na: !!int x"
+        #expect(try YAMLValue(parsing: yaml, options: .init(duplicateKeys: .keepFirst)) == ["a": 1])
+        #expect(throws: YAMLError.self) { try YAMLValue(parsing: yaml, options: .init(duplicateKeys: .keepLast)) }
+        let error = try #require(throws: YAMLError.self) { try YAMLValue(parsing: yaml) }
+        #expect(error.message.contains("duplicate"))
+    }
+
     @Test func duplicateKeys() throws {
         let error = try #require(throws: YAMLError.self) { try YAMLValue(parsing: "a: 1\nb: 2\na: 3") }
         #expect(error.kind == .constructor)

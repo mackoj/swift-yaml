@@ -108,21 +108,129 @@ public struct YAMLEmitter: Hashable, Sendable {
     /// The node that represents `value`: strings, numbers, booleans and null become scalars with their standard tag
     /// and canonical text.
     public func represent(_ value: YAMLValue) -> YAMLNode {
-        switch value {
-        case .null: return YAMLNode("null", tag: .null)
-        case .bool(let value): return YAMLNode(value ? "true" : "false", tag: .bool)
-        case .int(let value): return YAMLNode(String(value), tag: .int)
-        case .double(let value): return YAMLNode(Self.text(of: value), tag: .float)
-        case .string(let value): return YAMLNode(value, tag: .str)
-        case .sequence(let elements):
-            return YAMLNode(sequence: elements.map(represent), style: options.collectionStyle ?? .block)
-        case .mapping(let entries):
-            let pairs = entries.map { YAMLNode.Pair(represent($0.key), represent($0.value)) }
-            return YAMLNode(mapping: pairs, style: options.collectionStyle ?? .block)
-        case .tagged(let tag, let inner):
-            var node = represent(inner)
-            node.tag = tag
+        // Collections still being represented are kept on an explicit stack rather than the call stack, so no
+        // nesting depth can overflow the thread's stack. Scalar children, the common case, are added in place.
+        let style = options.collectionStyle ?? .block
+        var next = value
+        var stack: [Representing] = []
+        while true {
+            // Represents `next`: a scalar is finished at once, a collection goes on the stack.
+            var finished: YAMLNode?
+            var tag: YAMLTag?
+            while case .tagged(let wrapper, let inner) = next {
+                // The outermost tag is the node's.
+                if tag == nil { tag = wrapper }
+                next = inner
+            }
+            if var scalar = Self.scalarNode(next) {
+                if let tag { scalar.tag = tag }
+                finished = scalar
+            } else {
+                stack.append(Representing(next, tag: tag))
+            }
+            // Hands finished nodes to their parents until one has a child that is not a plain scalar.
+            while true {
+                if let node = finished.take() {
+                    guard !stack.isEmpty else { return node }
+                    stack[stack.count - 1].add(node)
+                }
+                guard let child = stack[stack.count - 1].addScalars() else {
+                    finished = stack.removeLast().node(style: style)
+                    continue
+                }
+                next = child
+                break
+            }
+        }
+    }
+
+    /// A sequence or mapping being represented: its children so far and the next one to represent.
+    private struct Representing {
+        let isSequence: Bool
+        let tag: YAMLTag?
+        let elements: [YAMLValue]
+        let keys: [YAMLValue]
+        let values: [YAMLValue]
+        var nodes: [YAMLNode] = []
+        var pairs: [YAMLNode.Pair] = []
+        var key: YAMLNode?
+        /// The position of the next child to add: elements in order, or keys and values alternating.
+        var position = 0
+
+        init(_ value: YAMLValue, tag: YAMLTag?) {
+            self.tag = tag
+            switch value {
+            case .sequence(let elements):
+                isSequence = true
+                self.elements = elements
+                keys = []
+                values = []
+                nodes.reserveCapacity(elements.count)
+            case .mapping(let entries):
+                isSequence = false
+                elements = []
+                keys = entries.keys
+                values = entries.values
+                pairs.reserveCapacity(entries.count)
+            default:
+                preconditionFailure("only collections are represented in steps")
+            }
+        }
+
+        /// Adds the children that are plain scalars, in place, up to the next one that is not, which it returns;
+        /// `.none` once every child is added.
+        ///
+        /// `.none`, not `nil`: `YAMLValue` is `ExpressibleByNilLiteral`, so `nil` would be `.some(.null)`.
+        mutating func addScalars() -> YAMLValue? {
+            if isSequence {
+                while position < elements.count {
+                    position += 1
+                    guard let node = YAMLEmitter.scalarNode(elements[position - 1]) else {
+                        return elements[position - 1]
+                    }
+                    nodes.append(node)
+                }
+                return .none
+            }
+            while position < 2 * keys.count {
+                let isKey = position.isMultiple(of: 2)
+                let index = position / 2
+                position += 1
+                guard let node = YAMLEmitter.scalarNode(isKey ? keys[index] : values[index]) else {
+                    return isKey ? keys[index] : values[index]
+                }
+                add(node)
+            }
+            return .none
+        }
+
+        mutating func add(_ node: consuming YAMLNode) {
+            if isSequence {
+                nodes.append(node)
+            } else if let key = key.take() {
+                pairs.append(YAMLNode.Pair(key, node))
+            } else {
+                key = node
+            }
+        }
+
+        consuming func node(style: CollectionStyle) -> YAMLNode {
+            var node =
+                isSequence ? YAMLNode(sequence: nodes, style: style) : YAMLNode(mapping: pairs, style: style)
+            if let tag { node.tag = tag }
             return node
+        }
+    }
+
+    /// The node of a value that is neither a collection nor tagged; `nil` for one that is.
+    fileprivate static func scalarNode(_ value: YAMLValue) -> YAMLNode? {
+        switch value {
+        case .null: YAMLNode("null", tag: .null)
+        case .bool(let value): YAMLNode(value ? "true" : "false", tag: .bool)
+        case .int(let value): YAMLNode(String(value), tag: .int)
+        case .double(let value): YAMLNode(Self.text(of: value), tag: .float)
+        case .string(let value): YAMLNode(value, tag: .str)
+        case .sequence, .mapping, .tagged: nil
         }
     }
 
@@ -294,7 +402,105 @@ private struct Writer {
     // MARK: Nodes
 
     /// Writes `node`. Block content nested in it starts at column `indent`.
+    ///
+    /// Collections still being written are kept on an explicit stack rather than the call stack, so the nesting depth
+    /// is never bounded by the size of the thread's stack. Each frame writes what comes between its children as it
+    /// reaches them, so what a child writes still depends on what came before it (the anchors written, the column),
+    /// as in a recursive descent. The innermost frame is kept apart from its ancestors so that advancing it, the
+    /// common case, mutates a local rather than an array element.
     mutating func node(_ node: YAMLNode, indent: Int, root: Bool = false, simpleKey: Bool) throws(YAMLError) {
+        guard var current = try visit(node, indent: indent, root: root, simpleKey: simpleKey) else { return }
+        var ancestors: [OpenCollection] = []
+        while true {
+            if let (child, indent, simpleKey) = step(&current) {
+                if let opened = try visit(child, indent: indent, root: false, simpleKey: simpleKey) {
+                    ancestors.append(current)
+                    current = opened
+                }
+                continue
+            }
+            if current.isFlow {
+                flowLevel -= 1
+                indicator(current.isSequence ? "]" : "}", needWhitespace: false)
+            }
+            if let anchored = current.anchored, let anchor = anchored.anchor { anchors[anchor] = anchored }
+            guard let parent = ancestors.popLast() else { return }
+            current = parent
+        }
+    }
+
+    /// A sequence or mapping whose start has been written but not all of its children.
+    private struct OpenCollection {
+        let isSequence: Bool
+        let isFlow: Bool
+        let elements: [YAMLNode]
+        /// In the order to write them.
+        let pairs: [YAMLNode.Pair]
+        /// Where block content nested in the collection starts.
+        let indent: Int
+        /// The collection itself if it has an anchor, to record once written so that later copies become aliases.
+        let anchored: YAMLNode?
+        /// The element or pair to write next.
+        var index = 0
+        /// For a mapping, `nil` until the key of the pair at `index` is written, then whether as an implicit key.
+        var keyWritten: Bool?
+    }
+
+    /// Writes what comes before `collection`'s next child and returns that child, with the indentation its block
+    /// content starts at and whether it is an implicit key; `nil` once every child is written.
+    private mutating func step(_ collection: inout OpenCollection) -> (YAMLNode, indent: Int, simpleKey: Bool)? {
+        let indent = collection.indent
+        let nested = indent + indentStep
+        if collection.isSequence {
+            guard collection.index < collection.elements.count else { return nil }
+            let element = collection.elements[collection.index]
+            if collection.isFlow {
+                if collection.index > 0 { indicator(",", needWhitespace: false) }
+                if exceedsWidth { writeIndent(indent) }
+            } else {
+                writeIndent(indent)
+                indicator("-", needWhitespace: true, isIndention: true)
+            }
+            collection.index += 1
+            return (element, nested, false)
+        }
+        if let simple = collection.keyWritten {
+            let value = collection.pairs[collection.index].value
+            collection.keyWritten = nil
+            collection.index += 1
+            if collection.isFlow {
+                indicator(":", needWhitespace: !simple)
+                return (value, nested, false)
+            }
+            if simple {
+                indicator(":", needWhitespace: false)
+            } else {
+                writeIndent(indent)
+                indicator(":", needWhitespace: true, isIndention: true)
+            }
+            if case .sequence(let elements) = value.content, !elements.isEmpty, effectiveStyle(value) == .block {
+                return (value, options.indentSequencesInMappings ? nested : indent, false)
+            }
+            return (value, nested, false)
+        }
+        guard collection.index < collection.pairs.count else { return nil }
+        let key = collection.pairs[collection.index].key
+        if collection.isFlow {
+            if collection.index > 0 { indicator(",", needWhitespace: false) }
+            if exceedsWidth { writeIndent(indent) }
+        } else {
+            writeIndent(indent)
+        }
+        let simple = isSimpleKey(key)
+        if !simple { indicator("?", needWhitespace: true, isIndention: !collection.isFlow) }
+        collection.keyWritten = simple
+        return (key, nested, simple)
+    }
+
+    /// Writes `node`'s alias or scalar, or the start of its collection, which it returns to be written on.
+    private mutating func visit(
+        _ node: YAMLNode, indent: Int, root: Bool, simpleKey: Bool
+    ) throws(YAMLError) -> OpenCollection? {
         if let anchor = node.anchor {
             guard Self.isValidAnchor(anchor) else {
                 throw YAMLError(.emitter, "'\(anchor)' is not a valid anchor name")
@@ -303,28 +509,35 @@ private struct Writer {
                 indicator("*" + anchor, needWhitespace: true)
                 // `*a:` would read as an alias named `a:`.
                 if simpleKey { put(" ") }
-                return
+                return nil
             }
         }
         switch node.content {
         case .scalar(let text):
             try scalar(text, node: node, indent: root ? indentStep : indent, simpleKey: simpleKey)
+            if let anchor = node.anchor { anchors[anchor] = node }
+            return nil
         case .sequence(let elements):
             writeProperties(node, implicitTag: .seq)
-            if flowLevel > 0 || simpleKey || elements.isEmpty || effectiveStyle(node) == .flow {
-                try flowSequence(elements, indent: indent)
-            } else {
-                try blockSequence(elements, indent: indent)
+            let isFlow = flowLevel > 0 || simpleKey || elements.isEmpty || effectiveStyle(node) == .flow
+            if isFlow {
+                indicator("[", needWhitespace: true, isWhitespace: true)
+                flowLevel += 1
             }
+            return OpenCollection(
+                isSequence: true, isFlow: isFlow, elements: elements, pairs: [], indent: indent,
+                anchored: node.anchor == nil ? nil : node)
         case .mapping(let pairs):
             writeProperties(node, implicitTag: .map)
-            if flowLevel > 0 || simpleKey || pairs.isEmpty || effectiveStyle(node) == .flow {
-                try flowMapping(pairs, indent: indent)
-            } else {
-                try blockMapping(pairs, indent: indent)
+            let isFlow = flowLevel > 0 || simpleKey || pairs.isEmpty || effectiveStyle(node) == .flow
+            if isFlow {
+                indicator("{", needWhitespace: true, isWhitespace: true)
+                flowLevel += 1
             }
+            return OpenCollection(
+                isSequence: false, isFlow: isFlow, elements: [], pairs: ordered(pairs), indent: indent,
+                anchored: node.anchor == nil ? nil : node)
         }
-        if let anchor = node.anchor { anchors[anchor] = node }
     }
 
     private func effectiveStyle(_ node: YAMLNode) -> CollectionStyle {
@@ -336,70 +549,8 @@ private struct Writer {
         if node.tag != implicitTag { indicator(tagText(node.tag), needWhitespace: true) }
     }
 
-    private mutating func blockSequence(_ elements: [YAMLNode], indent: Int) throws(YAMLError) {
-        for element in elements {
-            writeIndent(indent)
-            indicator("-", needWhitespace: true, isIndention: true)
-            try node(element, indent: indent + indentStep, simpleKey: false)
-        }
-    }
-
     private func ordered(_ pairs: [YAMLNode.Pair]) -> [YAMLNode.Pair] {
         options.sortKeys ? pairs.sorted { YAMLEmitter.precedes($0.key, $1.key) } : pairs
-    }
-
-    private mutating func blockMapping(_ pairs: [YAMLNode.Pair], indent: Int) throws(YAMLError) {
-        for pair in ordered(pairs) {
-            writeIndent(indent)
-            if isSimpleKey(pair.key) {
-                try node(pair.key, indent: indent + indentStep, simpleKey: true)
-                indicator(":", needWhitespace: false)
-            } else {
-                indicator("?", needWhitespace: true, isIndention: true)
-                try node(pair.key, indent: indent + indentStep, simpleKey: false)
-                writeIndent(indent)
-                indicator(":", needWhitespace: true, isIndention: true)
-            }
-            let value = pair.value
-            if case .sequence(let elements) = value.content, !elements.isEmpty, effectiveStyle(value) == .block {
-                try node(
-                    value, indent: options.indentSequencesInMappings ? indent + indentStep : indent, simpleKey: false)
-            } else {
-                try node(value, indent: indent + indentStep, simpleKey: false)
-            }
-        }
-    }
-
-    private mutating func flowSequence(_ elements: [YAMLNode], indent: Int) throws(YAMLError) {
-        indicator("[", needWhitespace: true, isWhitespace: true)
-        flowLevel += 1
-        for (index, element) in elements.enumerated() {
-            if index > 0 { indicator(",", needWhitespace: false) }
-            if exceedsWidth { writeIndent(indent) }
-            try node(element, indent: indent + indentStep, simpleKey: false)
-        }
-        flowLevel -= 1
-        indicator("]", needWhitespace: false)
-    }
-
-    private mutating func flowMapping(_ pairs: [YAMLNode.Pair], indent: Int) throws(YAMLError) {
-        indicator("{", needWhitespace: true, isWhitespace: true)
-        flowLevel += 1
-        for (index, pair) in ordered(pairs).enumerated() {
-            if index > 0 { indicator(",", needWhitespace: false) }
-            if exceedsWidth { writeIndent(indent) }
-            if isSimpleKey(pair.key) {
-                try node(pair.key, indent: indent + indentStep, simpleKey: true)
-                indicator(":", needWhitespace: false)
-            } else {
-                indicator("?", needWhitespace: true)
-                try node(pair.key, indent: indent + indentStep, simpleKey: false)
-                indicator(":", needWhitespace: true)
-            }
-            try node(pair.value, indent: indent + indentStep, simpleKey: false)
-        }
-        flowLevel -= 1
-        indicator("}", needWhitespace: false)
     }
 
     /// Whether `key` can be written as an implicit key (`key: value`): an alias, an empty collection, or a short
