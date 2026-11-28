@@ -37,7 +37,7 @@ a trait.
 | `Node("12", Tag(.implicit))` | `YAMLNode(plain: "12")` (`YAMLNode("12")` is the string `"12"`) |
 | `Node(pairs, tag)` | `YAMLNode(mapping: pairs.map { YAMLNode.Pair($0, $1) })` |
 | `YAMLDecoder().decode(T.self, from: string, userInfo:)` | `YAMLDecoder(userInfo:).decode(T.self, from: string)` |
-| `YAMLDecoder().decode(T.self, from: data)` | `YAMLDecoder().decode(T.self, from: data)` (any `Collection<UInt8>`) |
+| `YAMLDecoder().decode(T.self, from: data)` | `YAMLDecoder().decode(T.self, from: data)` (any `Collection<UInt8>`, or a `Span<UInt8>`) |
 | `YAMLDecoder().decode(T.self, from: node)` | the same, with a `YAMLNode` |
 | `let encoder = YAMLEncoder(); encoder.options.sortKeys = true` | `var options = YAMLEmitter.Options(); options.sortKeys = true; YAMLEncoder(options: options)` |
 | `YamlError` (`.scanner`, `.parser`, `.composer`, …) | `YAMLError` with `kind`, `message`, `context`, `location` |
