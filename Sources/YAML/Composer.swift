@@ -56,99 +56,147 @@ struct Composer: ~Copyable {
     }
 
     /// The node starting with `event` and the number of nodes it expands to.
-    private mutating func compose(_ event: YAMLEvent) throws(YAMLError) -> (node: YAMLNode, size: Int) {
-        switch event.kind {
-        case .alias(let name):
-            guard let entry = anchors[name] else {
-                throw annotate(YAMLError(.composer, "found undefined alias '\(name)'", at: event.range.start))
+    ///
+    /// Collections still being composed are kept on an explicit stack rather than the call stack, so the nesting
+    /// depth is bounded by ``YAMLLimits/maxDepth`` alone, never by the size of the thread's stack.
+    private mutating func compose(_ first: YAMLEvent) throws(YAMLError) -> (node: YAMLNode, size: Int) {
+        var open: [OpenCollection] = []
+        var event = first
+        while true {
+            var composed: (node: YAMLNode, size: Int)
+            switch event.kind {
+            case .alias(let name):
+                composed = try alias(name, at: event)
+            case .scalar(let value, let style, let anchor, let explicitTag):
+                composed = try scalar(value, style: style, anchor: anchor, explicitTag: explicitTag, at: event)
+            case .sequenceStart(_, let anchor, _), .mappingStart(_, let anchor, _):
+                if let anchor { anchors[anchor] = .some(nil) }
+                open.append(OpenCollection(event))
+                event = try nextEvent()
+                continue
+            case .sequenceEnd where open.last?.isSequence == true,
+                .mappingEnd where open.last?.isAwaitingKey == true:
+                composed = close(open.removeLast(), at: event)
+            default:
+                throw annotate(YAMLError(.composer, "expected a node", at: event.range.start))
             }
-            guard let resolved = entry else {
-                throw annotate(
-                    YAMLError(.composer, "found recursive alias '\(name)'", at: event.range.start))
-            }
-            let (node, size) = resolved
-            expansion = Self.add(expansion, size)
-            if expansion > options.limits.maxAliasExpansion {
-                throw annotate(
-                    YAMLError(
-                        .limitExceeded,
-                        "aliases expand to more than \(options.limits.maxAliasExpansion) nodes",
-                        at: event.range.start))
-            }
-            return (node, size)
-
-        case .scalar(let value, let style, let anchor, let explicitTag):
-            let tag: YAMLTag
-            if let explicitTag, explicitTag != .nonSpecific {
-                tag = explicitTag
-            } else if explicitTag == nil, style == .plain {
-                guard let resolved = schema.resolve(plain: value) else {
-                    throw annotate(
-                        YAMLError(
-                            .composer, "'\(value)' is not a JSON value (the JSON schema is in use)",
-                            at: event.range.start))
-                }
-                tag = resolved
-            } else {
-                tag = .str
-            }
-            let node = YAMLNode(.scalar(value), tag: tag, anchor: anchor, scalarStyle: style, range: event.range)
-            if let anchor { anchors[anchor] = (node, 1) }
-            return (node, 1)
-
-        case .sequenceStart(let style, let anchor, let explicitTag):
-            if let anchor { anchors[anchor] = .some(nil) }
-            var elements: [YAMLNode] = []
-            var size = 1
-            var end = event.range.end
-            while true {
-                let next = try nextEvent()
-                if case .sequenceEnd = next.kind {
-                    end = next.range.end
-                    break
-                }
-                let (element, elementSize) = try compose(next)
-                elements.append(element)
-                size = Self.add(size, elementSize)
-            }
-            let tag = explicitTag.flatMap { $0 == .nonSpecific ? nil : $0 } ?? .seq
-            let node = YAMLNode(
-                .sequence(elements), tag: tag, anchor: anchor, collectionStyle: style,
-                range: SourceRange(start: event.range.start, end: end))
-            if let anchor { anchors[anchor] = (node, size) }
-            return (node, size)
-
-        case .mappingStart(let style, let anchor, let explicitTag):
-            if let anchor { anchors[anchor] = .some(nil) }
-            var pairs: [YAMLNode.Pair] = []
-            var size = 1
-            var end = event.range.end
-            while true {
-                let next = try nextEvent()
-                if case .mappingEnd = next.kind {
-                    end = next.range.end
-                    break
-                }
-                let (key, keySize) = try compose(next)
-                let (value, valueSize) = try compose(nextEvent())
-                pairs.append(YAMLNode.Pair(key, value))
-                size = Self.add(Self.add(size, keySize), valueSize)
-            }
-            let tag = explicitTag.flatMap { $0 == .nonSpecific ? nil : $0 } ?? .map
-            let node = YAMLNode(
-                .mapping(pairs), tag: tag, anchor: anchor, collectionStyle: style,
-                range: SourceRange(start: event.range.start, end: end))
-            if let anchor { anchors[anchor] = (node, size) }
-            return (node, size)
-
-        default:
-            throw annotate(YAMLError(.composer, "expected a node", at: event.range.start))
+            guard !open.isEmpty else { return composed }
+            open[open.count - 1].add(composed)
+            event = try nextEvent()
         }
     }
 
-    private static func add(_ lhs: Int, _ rhs: Int) -> Int {
+    private mutating func alias(_ name: String, at event: YAMLEvent) throws(YAMLError) -> (node: YAMLNode, size: Int) {
+        guard let entry = anchors[name] else {
+            throw annotate(YAMLError(.composer, "found undefined alias '\(name)'", at: event.range.start))
+        }
+        guard let resolved = entry else {
+            throw annotate(YAMLError(.composer, "found recursive alias '\(name)'", at: event.range.start))
+        }
+        expansion = Self.add(expansion, resolved.size)
+        if expansion > options.limits.maxAliasExpansion {
+            throw annotate(
+                YAMLError(
+                    .limitExceeded,
+                    "aliases expand to more than \(options.limits.maxAliasExpansion) nodes",
+                    at: event.range.start))
+        }
+        return resolved
+    }
+
+    private mutating func scalar(
+        _ value: String, style: ScalarStyle, anchor: String?, explicitTag: YAMLTag?, at event: YAMLEvent
+    ) throws(YAMLError) -> (node: YAMLNode, size: Int) {
+        let tag: YAMLTag
+        if let explicitTag, explicitTag != .nonSpecific {
+            tag = explicitTag
+        } else if explicitTag == nil, style == .plain {
+            guard let resolved = schema.resolve(plain: value) else {
+                throw annotate(
+                    YAMLError(
+                        .composer, "'\(value)' is not a JSON value (the JSON schema is in use)",
+                        at: event.range.start))
+            }
+            tag = resolved
+        } else {
+            tag = .str
+        }
+        let node = YAMLNode(.scalar(value), tag: tag, anchor: anchor, scalarStyle: style, range: event.range)
+        if let anchor { anchors[anchor] = (node, 1) }
+        return (node, 1)
+    }
+
+    /// The node for a collection whose end event is `end`.
+    private mutating func close(_ collection: OpenCollection, at end: YAMLEvent) -> (node: YAMLNode, size: Int) {
+        let range = SourceRange(start: collection.start.range.start, end: end.range.end)
+        let node: YAMLNode
+        let anchor: String?
+        switch (collection.start.kind, collection.content) {
+        case (.sequenceStart(let style, let name, let explicitTag), .sequence(let elements)):
+            let tag = explicitTag.flatMap { $0 == .nonSpecific ? nil : $0 } ?? .seq
+            node = YAMLNode(.sequence(elements), tag: tag, anchor: name, collectionStyle: style, range: range)
+            anchor = name
+        case (.mappingStart(let style, let name, let explicitTag), .mapping(let pairs, _)):
+            let tag = explicitTag.flatMap { $0 == .nonSpecific ? nil : $0 } ?? .map
+            node = YAMLNode(.mapping(pairs), tag: tag, anchor: name, collectionStyle: style, range: range)
+            anchor = name
+        default:
+            preconditionFailure("an open collection starts with a collection start event")
+        }
+        if let anchor { anchors[anchor] = (node, collection.size) }
+        return (node, collection.size)
+    }
+
+    fileprivate static func add(_ lhs: Int, _ rhs: Int) -> Int {
         let (sum, overflow) = lhs.addingReportingOverflow(rhs)
         return overflow ? .max : sum
+    }
+}
+
+/// A sequence or mapping whose start event the composer has read but whose end event it has not.
+private struct OpenCollection {
+    enum Content {
+        case sequence([YAMLNode])
+        /// The pairs so far, and the key of the pair whose value comes next.
+        case mapping([YAMLNode.Pair], key: YAMLNode?)
+    }
+
+    let start: YAMLEvent
+    var content: Content
+    /// The number of nodes the collection expands to so far, itself included.
+    var size = 1
+
+    init(_ start: YAMLEvent) {
+        self.start = start
+        if case .sequenceStart = start.kind { content = .sequence([]) } else { content = .mapping([], key: nil) }
+    }
+
+    var isSequence: Bool {
+        if case .sequence = content { return true }
+        return false
+    }
+
+    var isAwaitingKey: Bool {
+        if case .mapping(_, key: nil) = content { return true }
+        return false
+    }
+
+    /// Adds the next element, key or value.
+    mutating func add(_ child: (node: YAMLNode, size: Int)) {
+        size = Composer.add(size, child.size)
+        // The placeholder assignments release `content`'s array first, so the append does not copy it.
+        switch content {
+        case .sequence(var elements):
+            content = .sequence([])
+            elements.append(child.node)
+            content = .sequence(elements)
+        case .mapping(let pairs, nil):
+            content = .mapping(pairs, key: child.node)
+        case .mapping(var pairs, let key?):
+            content = .mapping([], key: nil)
+            pairs.append(YAMLNode.Pair(key, child.node))
+            content = .mapping(pairs, key: nil)
+        }
     }
 }
 

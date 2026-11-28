@@ -1,0 +1,71 @@
+#if canImport(Darwin)
+import Darwin
+#elseif canImport(Glibc)
+import Glibc
+#elseif canImport(Musl)
+import Musl
+#endif
+import Testing
+import YAML
+
+/// Nesting up to `YAMLLimits.maxDepth` must never overflow the stack, whatever the thread: Swift concurrency and
+/// Dispatch threads have 512 KiB of stack on Darwin, so every layer is run on a thread of that size.
+@Suite("Deep nesting")
+struct DeepNestingTests {
+    static let depth = YAMLLimits.default.maxDepth
+
+    static let inputs: [(String, String)] = [
+        ("flow sequences", String(repeating: "[", count: depth) + String(repeating: "]", count: depth)),
+        ("flow mappings", String(repeating: "{a: ", count: depth) + "b" + String(repeating: "}", count: depth)),
+        (
+            "block mappings",
+            (0..<depth).map { String(repeating: " ", count: $0) + "a:\n" }.joined()
+                + String(repeating: " ", count: depth) + "b\n"
+        ),
+    ]
+
+    @Test(arguments: inputs)
+    func document(_ title: String, _ yaml: String) throws {
+        let parsed = try onSmallStack { () throws(YAMLError) in try YAMLDocument.parse(yaml) }
+        #expect(parsed != nil, "\(title)")
+    }
+}
+
+/// Runs `body` on a new thread with `size` bytes of stack and returns its result.
+func onSmallStack<T>(size: Int = 512 * 1024, _ body: @escaping () throws(YAMLError) -> T) throws(YAMLError) -> T {
+    var result: Result<T, YAMLError>?
+    let job = Job { result = Result { () throws(YAMLError) in try body() } }
+    var attributes = pthread_attr_t()
+    unsafe pthread_attr_init(&attributes)
+    unsafe pthread_attr_setstacksize(&attributes, size)
+    #if canImport(Darwin)
+    var thread: pthread_t?
+    #else
+    var thread = pthread_t()
+    #endif
+    let status = unsafe pthread_create(
+        &thread, &attributes,
+        { context in
+            #if canImport(Darwin)
+            let pointer = unsafe context
+            #else
+            let pointer = unsafe context!
+            #endif
+            unsafe Unmanaged<Job>.fromOpaque(pointer).takeRetainedValue().run()
+            return nil
+        }, unsafe Unmanaged.passRetained(job).toOpaque())
+    precondition(status == 0, "pthread_create failed: \(status)")
+    #if canImport(Darwin)
+    unsafe pthread_join(thread!, nil)
+    #else
+    unsafe pthread_join(thread, nil)
+    #endif
+    unsafe pthread_attr_destroy(&attributes)
+    return try result!.get()
+}
+
+/// The work handed to the thread `onSmallStack` creates.
+private final class Job {
+    let run: () -> Void
+    init(_ run: @escaping () -> Void) { self.run = run }
+}
