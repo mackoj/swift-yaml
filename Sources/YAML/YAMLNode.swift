@@ -51,8 +51,18 @@ public struct YAMLNode: Hashable, Sendable {
     }
 
     /// A scalar node, tagged `!!str` unless told otherwise.
+    ///
+    /// `YAMLNode("12")` is the string `"12"`: ``YAMLDecoder`` refuses to read it as a number. To build a plain scalar
+    /// typed the way the composer would type it, use ``init(plain:schema:)``.
     public init(_ scalar: String, tag: YAMLTag = .str, style: ScalarStyle = .plain) {
         self.init(.scalar(scalar), tag: tag, scalarStyle: style)
+    }
+
+    /// A plain scalar tagged as `schema` resolves its text (YAML 1.2 §10.3.2 for the core schema), as the composer tags
+    /// an untagged plain scalar it reads: `12` is `!!int`, `true` `!!bool`, `~` `!!null`, `web` `!!str`. Text the
+    /// schema rejects (only ``YAMLSchema/json`` rejects any) is `!!str`.
+    public init(plain scalar: String, schema: YAMLSchema = .core) {
+        self.init(.scalar(scalar), tag: schema.resolve(plain: scalar) ?? .str, scalarStyle: .plain)
     }
 
     /// A sequence node, tagged `!!seq` unless told otherwise.
@@ -118,6 +128,14 @@ public struct YAMLNode: Hashable, Sendable {
 
 // MARK: - Accessors
 
+extension [YAMLNode.Pair] {
+    /// The value of the first entry whose key is the scalar `key`, as `node["name"]` finds it in a mapping node, for
+    /// code that holds the entries: `node.mapping?["name"]` reads as it did with Yams.
+    public subscript(key: String) -> YAMLNode? {
+        first { $0.key.scalar == key }?.value
+    }
+}
+
 extension YAMLNode {
     /// The text of a scalar node.
     public var scalar: String? { if case .scalar(let value) = content { value } else { nil } }
@@ -178,15 +196,35 @@ public struct YAMLOptions: Hashable, Sendable {
     /// tools also honour).
     public var mergeKeys: Bool
     public var duplicateKeys: DuplicateKeys
+    /// Whether a line inside a flow collection may be indented no more than the block collection around it, as
+    /// libyaml (so Yams and PyYAML) accepts:
+    ///
+    /// ```yaml
+    /// matrix: [
+    ///   [1, 2],
+    /// ]
+    /// ```
+    ///
+    /// YAML 1.2 requires flow lines to be indented past their parent (§7.1, `s-flow-line-prefix`; yaml-test-suite
+    /// 9C9N), so the closing `]` above is an error by default. Turn this on to read files written for libyaml. The
+    /// brackets still decide where the collection ends, so nothing is read differently.
+    public var lenientFlowIndentation: Bool
+
+    /// Whether ``YAMLDecoder`` also reads an integer type from a float whose value is a whole number (`10.0`, `1e3`),
+    /// as `JSONDecoder` does. Off by default: a float stays a float, so a type that tries `Int` before `Double`
+    /// keeps `10.0` a `Double`, as with Yams. Turn it on for `Int` fields that files write as `3.0`.
+    public var lenientIntegers: Bool
 
     public init(
         schema: YAMLSchema? = nil, limits: YAMLLimits = .default, mergeKeys: Bool = true,
-        duplicateKeys: DuplicateKeys = .error
+        duplicateKeys: DuplicateKeys = .error, lenientFlowIndentation: Bool = false, lenientIntegers: Bool = false
     ) {
         self.schema = schema
         self.limits = limits
         self.mergeKeys = mergeKeys
         self.duplicateKeys = duplicateKeys
+        self.lenientFlowIndentation = lenientFlowIndentation
+        self.lenientIntegers = lenientIntegers
     }
 
     public static let `default` = YAMLOptions()

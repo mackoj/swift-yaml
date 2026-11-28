@@ -325,26 +325,50 @@ extension YAMLValue {
     /// - Throws: ``YAMLError`` if `yaml` is malformed, has more than one document, has duplicate keys or exceeds the
     ///   ``YAMLLimits``.
     public init(parsing yaml: String, options: YAMLOptions = .default) throws(YAMLError) {
-        var composer = Composer(YAMLParser(yaml, limits: options.limits), options: options)
+        var composer = Composer(
+            YAMLParser(yaml, limits: options.limits, lenientFlowIndentation: options.lenientFlowIndentation),
+            options: options)
         self = try Self.single(&composer)
     }
 
-    /// Parses the only document of `bytes` (UTF-8, UTF-16 or UTF-32). A stream without documents is `.null`.
-    public init(parsing bytes: [UInt8], options: YAMLOptions = .default) throws(YAMLError) {
-        var composer = Composer(YAMLParser(bytes: bytes, limits: options.limits), options: options)
+    /// Parses the only document of `bytes` (UTF-8, UTF-16 or UTF-32; an array, a slice or `Data`). A stream without
+    /// documents is `.null`.
+    public init(parsing bytes: some Collection<UInt8>, options: YAMLOptions = .default) throws(YAMLError) {
+        var composer = Composer(
+            YAMLParser(bytes: bytes, limits: options.limits, lenientFlowIndentation: options.lenientFlowIndentation),
+            options: options)
+        self = try Self.single(&composer)
+    }
+
+    /// Parses the only document of borrowed bytes (`array.span`, `data.span`). A stream without documents is `.null`.
+    public init(parsing bytes: Span<UInt8>, options: YAMLOptions = .default) throws(YAMLError) {
+        var composer = Composer(
+            YAMLParser(bytes: bytes, limits: options.limits, lenientFlowIndentation: options.lenientFlowIndentation),
+            options: options)
         self = try Self.single(&composer)
     }
 
     /// Parses every document of `yaml`.
     public static func parseAll(_ yaml: String, options: YAMLOptions = .default) throws(YAMLError) -> [YAMLValue] {
-        var composer = Composer(YAMLParser(yaml, limits: options.limits), options: options)
+        var composer = Composer(
+            YAMLParser(yaml, limits: options.limits, lenientFlowIndentation: options.lenientFlowIndentation),
+            options: options)
         return try all(&composer)
     }
 
     /// Parses every document of `bytes` (UTF-8, UTF-16 or UTF-32).
-    public static func parseAll(bytes: [UInt8], options: YAMLOptions = .default) throws(YAMLError) -> [YAMLValue] {
-        var composer = Composer(YAMLParser(bytes: bytes, limits: options.limits), options: options)
+    public static func parseAll(
+        bytes: some Collection<UInt8>, options: YAMLOptions = .default
+    ) throws(YAMLError) -> [YAMLValue] {
+        var composer = Composer(
+            YAMLParser(bytes: bytes, limits: options.limits, lenientFlowIndentation: options.lenientFlowIndentation),
+            options: options)
         return try all(&composer)
+    }
+
+    /// Parses every document of borrowed bytes (`array.span`, `data.span`).
+    public static func parseAll(bytes: Span<UInt8>, options: YAMLOptions = .default) throws(YAMLError) -> [YAMLValue] {
+        try parseAll(bytes: Input.copy(bytes), options: options)
     }
 
     /// The value a node represents.

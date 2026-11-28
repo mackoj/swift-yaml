@@ -21,7 +21,7 @@ A complete YAML 1.2 implementation in pure Swift — no Foundation, no dependenc
 - An **emitter** that picks a style for every scalar so it reads back identically, and a **Codable** bridge
   (`YAMLDecoder` / `YAMLEncoder`) with merge keys and source locations in errors.
 - The Yams test suite, ported to swift-testing and this API, as the reference for what Yams users expect.
-- Swift 6.4: typed throws, a `~Copyable` parser, strict memory safety, everything `Sendable`. No platform-specific
+- Swift 6.2 or later: typed throws, a `~Copyable` parser, strict memory safety, everything `Sendable`. No platform-specific
   code: CI covers Linux and macOS; Apple platforms need OS 26. On Linux it links nothing but the standard library
   and libm.
 
@@ -35,6 +35,8 @@ targets: [
     .target(name: "MyTool", dependencies: [.product(name: "YAML", package: "swift-yaml")]),
 ]
 ```
+
+Coming from Yams? [Migrating from Yams](docs/migrating-from-yams.md) maps its API to this one.
 
 ## Usage
 
@@ -97,6 +99,12 @@ try YAMLValue(document.root)["development"]       // ["adapter": "postgres", "ho
 
 A `YAMLNode` keeps what a value drops: tags, anchors, scalar and collection styles and source ranges. Aliases are
 resolved while composing; a recursive alias is an error. `YAMLDocument.parseAll` reads every document of a stream.
+A mapping's entries (`node.mapping`) are found by key too: `node.mapping?["development"]`. A node built in code with
+`YAMLNode("12")` is the string `"12"`; `YAMLNode(plain: "12")` is tagged as the schema resolves it (`!!int`), as if it
+had been parsed, so `YAMLDecoder` reads it as a number.
+
+Every entry point that takes bytes accepts any `Collection<UInt8>` (an array, a slice or Foundation's `Data`) and a
+borrowed `Span<UInt8>` (`array.span`, `data.span`).
 
 ### Fragments (RFC 9512)
 
@@ -144,7 +152,10 @@ try YAMLValue(parsing: "[yes, 0777, 1:30]", options: YAMLOptions(schema: .yaml11
 try YAMLValue(parsing: "%YAML 1.1\n---\n[yes, off]")                            // [true, false]
 ```
 
-`YAMLOptions` also sets `mergeKeys`, `duplicateKeys` (`.error`, `.keepFirst`, `.keepLast`) and `limits`.
+`YAMLOptions` also sets `mergeKeys`, `duplicateKeys` (`.error`, `.keepFirst`, `.keepLast`) and `limits`, and two
+leniencies for files written for libyaml and Yams, both off by default: `lenientFlowIndentation` reads flow
+collections whose lines sit at their parent's indentation (a closing `]` under its key), which YAML 1.2 makes an
+error; `lenientIntegers` lets an integer type decode from a whole-number float (`10.0`), as `JSONDecoder` does.
 
 ### Errors and limits
 

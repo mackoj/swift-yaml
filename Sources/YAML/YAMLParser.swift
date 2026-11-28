@@ -49,8 +49,8 @@ public struct YAMLParser: ~Copyable, Sendable {
     /// The version declared by the current document's `%YAML` directive.
     public private(set) var documentVersion: YAMLVersion?
 
-    /// Parses UTF-8 text.
-    public init(_ yaml: String, limits: YAMLLimits = .default) {
+    /// Parses UTF-8 text. `lenientFlowIndentation` is ``YAMLOptions/lenientFlowIndentation``.
+    public init(_ yaml: String, limits: YAMLLimits = .default, lenientFlowIndentation: Bool = false) {
         var bytes = Array(yaml.utf8)
         if bytes.starts(with: [0xEF, 0xBB, 0xBF]) { bytes.removeFirst(3) }
         var failure: YAMLError?
@@ -59,20 +59,29 @@ public struct YAMLParser: ~Copyable, Sendable {
         } catch {
             failure = error.withSourceLine(from: bytes, endIndex: bytes.count)
         }
-        self.init(validatedUTF8: bytes, error: failure, limits: limits)
+        self.init(validatedUTF8: bytes, error: failure, limits: limits, lenientFlowIndentation: lenientFlowIndentation)
     }
 
-    /// Parses bytes in any of the encodings YAML allows.
-    public init(bytes: [UInt8], limits: YAMLLimits = .default) {
+    /// Parses bytes in any of the encodings YAML allows: an array, a slice, or Foundation's `Data`.
+    public init(bytes: some Collection<UInt8>, limits: YAMLLimits = .default, lenientFlowIndentation: Bool = false) {
         do throws(YAMLError) {
-            self.init(validatedUTF8: try Input.utf8(from: bytes), error: nil, limits: limits)
+            self.init(
+                validatedUTF8: try Input.utf8(from: Array(bytes)), error: nil, limits: limits,
+                lenientFlowIndentation: lenientFlowIndentation)
         } catch {
-            self.init(validatedUTF8: [], error: error, limits: limits)
+            self.init(validatedUTF8: [], error: error, limits: limits, lenientFlowIndentation: lenientFlowIndentation)
         }
     }
 
-    private init(validatedUTF8: [UInt8], error: YAMLError?, limits: YAMLLimits) {
-        scanner = Scanner(utf8: validatedUTF8)
+    /// Parses borrowed bytes (`array.span`, `data.span`, a memory-mapped file's) in any of the encodings YAML allows.
+    ///
+    /// The parser outlives the call, so it reads a copy: one pass over the bytes, the cost of a `memcpy`.
+    public init(bytes: Span<UInt8>, limits: YAMLLimits = .default, lenientFlowIndentation: Bool = false) {
+        self.init(bytes: Input.copy(bytes), limits: limits, lenientFlowIndentation: lenientFlowIndentation)
+    }
+
+    private init(validatedUTF8: [UInt8], error: YAMLError?, limits: YAMLLimits, lenientFlowIndentation: Bool) {
+        scanner = Scanner(utf8: validatedUTF8, lenientFlowIndentation: lenientFlowIndentation)
         pendingError = error
         maxDepth = limits.maxDepth
     }

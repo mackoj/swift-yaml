@@ -31,8 +31,14 @@ public struct YAMLDecoder: Sendable {
         return try decode(type, from: document)
     }
 
-    /// Decodes the only document of `bytes` (UTF-8, UTF-16 or UTF-32).
-    public func decode<T: Decodable>(_ type: T.Type = T.self, from bytes: [UInt8]) throws -> T {
+    /// Decodes the only document of `bytes` (UTF-8, UTF-16 or UTF-32; an array, a slice or `Data`).
+    public func decode<T: Decodable>(_ type: T.Type = T.self, from bytes: some Collection<UInt8>) throws -> T {
+        let document = try YAMLDocument.parse(bytes: bytes, options: options)
+        return try decode(type, from: document)
+    }
+
+    /// Decodes the only document of borrowed bytes (`array.span`, `data.span`).
+    public func decode<T: Decodable>(_ type: T.Type = T.self, from bytes: Span<UInt8>) throws -> T {
         let document = try YAMLDocument.parse(bytes: bytes, options: options)
         return try decode(type, from: document)
     }
@@ -198,9 +204,13 @@ extension NodeDecoder: SingleValueDecodingContainer {
             guard let exact = T(exactly: value) else { throw corrupted("\(value) does not fit in \(T.self)") }
             return exact
         }
-        // Unsigned values above Int.max, and integral floats such as `1.0` or `1e3`.
+        // Unsigned values above Int.max.
         if let value = T(text.filter { $0 != "_" && $0 != "+" }) { return value }
-        if let double = ScalarSyntax.double(bytes), let exact = T(exactly: double) { return exact }
+        // `1.0` and `1e3` are floats (`!!float`), not integers, even when integral: refusing them lets a type that
+        // tries `Int` before `Double` keep the fraction, as Yams does. `lenientIntegers` reads them as `JSONDecoder` does.
+        if context.options.lenientIntegers, let double = ScalarSyntax.double(bytes), let exact = T(exactly: double) {
+            return exact
+        }
         throw mismatch(type, "expected an integer")
     }
 
