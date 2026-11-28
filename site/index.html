@@ -1,0 +1,400 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>swift-yaml</title>
+<meta name="description" content="A complete YAML 1.2 parser, emitter and Codable bridge in pure Swift: no C, no Foundation, Sendable everywhere, safe on any thread.">
+<meta property="og:title" content="swift-yaml">
+<meta property="og:description" content="YAML 1.2 for Swift 6: memory-safe, concurrency-ready, no C and no dependencies.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://mackoj.github.io/swift-yaml/">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=IBM+Plex+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: a document read top to bottom, its sections indented like YAML keys under a left gutter of line markers. */
+:root {
+  --bg: #f5f6f8;
+  --surface: #ffffff;
+  --ink: #141820;
+  --muted: #5a6372;
+  --rule: #dfe3ea;
+  --accent: #d9482b;
+  --accent-ink: #ffffff;
+  --key: #2b6a8a;
+  --string: #7a5a12;
+  --code-bg: #10141b;
+  --code-ink: #e4e8ef;
+  --code-muted: #7d8796;
+  --code-key: #7cc4e8;
+  --code-str: #e8c27a;
+  --code-kw: #ff8a6b;
+  --display: "Bricolage Grotesque", "Avenir Next", "Segoe UI", system-ui, sans-serif;
+  --body: "IBM Plex Sans", "Helvetica Neue", "Segoe UI", system-ui, sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --step--1: 0.875rem;
+  --step-0: 1.0625rem;
+  --step-1: 1.3rem;
+  --step-2: 1.75rem;
+  --step-3: clamp(2.1rem, 4vw, 2.8rem);
+  --step-4: clamp(2.6rem, 7vw, 4.6rem);
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0d1015; --surface: #151a22; --ink: #e8ebf0; --muted: #9aa3b2; --rule: #262d38;
+    --accent: #ff7356; --accent-ink: #14100e; --key: #7cc4e8; --string: #e8c27a;
+    --code-bg: #090b0f; --code-ink: #e4e8ef; --code-muted: #6f7988;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0d1015; --surface: #151a22; --ink: #e8ebf0; --muted: #9aa3b2; --rule: #262d38;
+  --accent: #ff7356; --accent-ink: #14100e; --key: #7cc4e8; --string: #e8c27a;
+  --code-bg: #090b0f; --code-ink: #e4e8ef; --code-muted: #6f7988;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font: 400 var(--step-0)/1.6 var(--body);
+}
+a { color: var(--accent); text-underline-offset: 0.2em; }
+a:focus-visible, .button:focus-visible { outline: 3px solid var(--key); outline-offset: 3px; border-radius: 4px; }
+code { font-family: var(--mono); font-size: 0.9em; }
+p code, li code, td code { background: var(--surface); border: 1px solid var(--rule); border-radius: 4px; padding: 0.05em 0.35em; }
+
+.wrap {
+  max-width: 72rem;
+  margin: 0 auto;
+  padding-left: max(20px, env(safe-area-inset-left, 0px));
+  padding-right: max(20px, env(safe-area-inset-right, 0px));
+}
+
+/* Top bar */
+.bar { border-bottom: 1px solid var(--rule); }
+.bar .wrap { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding-block: 0.9rem; flex-wrap: wrap; }
+.brand { font: 700 1.15rem/1 var(--display); color: var(--ink); text-decoration: none; letter-spacing: -0.01em; }
+.brand span { color: var(--accent); }
+.bar nav { display: flex; gap: 1.25rem; flex-wrap: wrap; font-size: var(--step--1); }
+.bar nav a { color: var(--muted); text-decoration: none; }
+.bar nav a:hover { color: var(--ink); }
+
+/* Hero */
+.hero .wrap { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); gap: clamp(2rem, 5vw, 4rem); align-items: center; padding-block: clamp(3rem, 8vw, 6rem) clamp(2.5rem, 6vw, 4.5rem); }
+.eyebrow { font: 500 var(--step--1)/1.2 var(--mono); color: var(--key); letter-spacing: 0.02em; margin: 0 0 1rem; }
+h1 { font: 800 var(--step-4)/1.02 var(--display); letter-spacing: -0.035em; margin: 0 0 1.25rem; text-wrap: balance; }
+h1 em { font-style: normal; color: var(--accent); }
+.lede { font-size: var(--step-1); line-height: 1.5; color: var(--muted); max-width: 34rem; margin: 0 0 2rem; }
+.actions { display: flex; gap: 0.75rem; flex-wrap: wrap; }
+.button { display: inline-flex; align-items: center; gap: 0.5rem; font: 600 1rem/1 var(--body); padding: 0.85rem 1.2rem; border-radius: 8px; text-decoration: none; border: 1px solid var(--rule); color: var(--ink); background: var(--surface); }
+.button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.button:hover { filter: brightness(1.05); }
+
+/* The YAML/Swift pair */
+.pair { display: grid; gap: 0; border-radius: 12px; overflow: hidden; background: var(--code-bg); color: var(--code-ink); box-shadow: 0 18px 50px -24px rgba(10, 14, 20, 0.55); min-width: 0; }
+.pane { min-width: 0; }
+.pane + .pane { border-top: 1px solid #222935; }
+.pane-label { display: flex; justify-content: space-between; font: 500 0.75rem/1 var(--mono); color: var(--code-muted); padding: 0.85rem 1.1rem 0; letter-spacing: 0.04em; text-transform: uppercase; }
+pre { margin: 0; padding: 0.75rem 1.1rem 1.1rem; overflow-x: auto; font: 400 0.875rem/1.65 var(--mono); tab-size: 4; }
+.k { color: var(--code-key); }
+.s { color: var(--code-str); }
+.kw { color: var(--code-kw); }
+.c { color: var(--code-muted); }
+
+/* Proof strip */
+.proof { border-block: 1px solid var(--rule); background: var(--surface); }
+.proof .wrap { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1.5rem; padding-block: 1.6rem; }
+.proof div { min-width: 0; }
+.proof strong { display: block; font: 700 var(--step-2)/1.1 var(--display); letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.proof span { font-size: var(--step--1); color: var(--muted); }
+
+/* Sections, indented under a YAML key */
+section.topic .wrap { display: grid; grid-template-columns: 13rem minmax(0, 1fr); gap: clamp(1.5rem, 4vw, 3.5rem); padding-block: clamp(3rem, 7vw, 5rem); }
+section.topic + section.topic .wrap { border-top: 1px solid var(--rule); }
+.key { font: 500 1rem/1.4 var(--mono); color: var(--key); margin: 0.6rem 0 0; position: sticky; top: calc(env(safe-area-inset-top, 0px) + 1.5rem); align-self: start; }
+.key::after { content: ":"; color: var(--muted); }
+h2 { font: 700 var(--step-3)/1.1 var(--display); letter-spacing: -0.025em; margin: 0 0 1rem; text-wrap: balance; max-width: 22ch; }
+.intro { color: var(--muted); max-width: 62ch; margin: 0 0 2rem; font-size: 1.1rem; }
+.points { list-style: none; padding: 0; margin: 0 0 2rem; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.5rem 2.5rem; }
+.points li { min-width: 0; padding-left: 1.1rem; position: relative; }
+.points li::before { content: "-"; position: absolute; left: 0; color: var(--accent); font-family: var(--mono); font-weight: 500; }
+.points h3 { font: 600 1.05rem/1.35 var(--body); margin: 0 0 0.3rem; }
+.points p { margin: 0; color: var(--muted); font-size: 0.98rem; }
+.code-block { background: var(--code-bg); color: var(--code-ink); border-radius: 10px; min-width: 0; }
+.code-block .pane-label { padding-top: 0.8rem; }
+.note { font-size: var(--step--1); color: var(--muted); margin: 0.9rem 0 0; max-width: 70ch; }
+
+/* Error sample */
+.error-sample pre { color: var(--code-ink); }
+.error-sample .caret { color: var(--code-kw); }
+
+/* Benchmarks */
+.table-scroll { overflow-x: auto; border: 1px solid var(--rule); border-radius: 10px; background: var(--surface); }
+table { border-collapse: collapse; width: 100%; min-width: 34rem; font-variant-numeric: tabular-nums; }
+th, td { text-align: left; padding: 0.75rem 1rem; border-bottom: 1px solid var(--rule); font-size: 0.95rem; }
+th { font: 600 var(--step--1)/1.2 var(--body); color: var(--muted); letter-spacing: 0.02em; }
+tr:last-child td { border-bottom: 0; }
+td.num { text-align: right; font-family: var(--mono); font-size: 0.9rem; }
+th.num { text-align: right; }
+.ratio { display: inline-block; min-width: 4.5rem; text-align: right; font-weight: 600; color: var(--accent); }
+.bar-cell { width: 34%; }
+.meter { height: 8px; border-radius: 4px; background: var(--rule); position: relative; overflow: hidden; }
+.meter i { position: absolute; inset: 0 auto 0 0; background: var(--accent); border-radius: 4px; }
+
+/* Install */
+.install .wrap { padding-block: clamp(3rem, 7vw, 5rem); border-top: 1px solid var(--rule); display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: clamp(1.5rem, 4vw, 3.5rem); align-items: start; }
+.copy-row { display: flex; justify-content: flex-end; padding: 0.6rem 0.8rem 0; }
+.copy { font: 500 0.75rem/1 var(--mono); color: var(--code-muted); background: transparent; border: 1px solid #2a3240; border-radius: 6px; padding: 0.4rem 0.6rem; cursor: pointer; }
+.copy:hover { color: var(--code-ink); }
+.copy:focus-visible { outline: 2px solid var(--code-key); outline-offset: 2px; }
+
+footer { border-top: 1px solid var(--rule); }
+footer .wrap { padding-block: 2rem calc(2rem + env(safe-area-inset-bottom, 0px)); display: flex; justify-content: space-between; gap: 1rem; flex-wrap: wrap; font-size: var(--step--1); color: var(--muted); }
+footer a { color: var(--muted); }
+
+@media (max-width: 900px) {
+  .hero .wrap, .install .wrap { grid-template-columns: minmax(0, 1fr); }
+  section.topic .wrap { grid-template-columns: minmax(0, 1fr); gap: 0.5rem; }
+  .key { position: static; }
+  .proof .wrap { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 600px) {
+  .points { grid-template-columns: minmax(0, 1fr); }
+  .bar nav { gap: 0.9rem; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .button { transition: filter 120ms ease; }
+}
+</style>
+</head>
+<body>
+
+<header class="bar">
+  <div class="wrap">
+    <a class="brand" href="./">swift<span>-</span>yaml</a>
+    <nav aria-label="Sections">
+      <a href="#safety">Safety</a>
+      <a href="#concurrency">Concurrency</a>
+      <a href="#performance">Performance</a>
+      <a href="#api">API</a>
+      <a href="https://swiftpackageindex.com/mackoj/swift-yaml/documentation/yaml">Docs</a>
+      <a href="https://github.com/mackoj/swift-yaml">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+  <section class="hero">
+    <div class="wrap">
+      <div>
+        <p class="eyebrow">YAML 1.2.2 · RFC 9512 · Swift 6.2+</p>
+        <h1>YAML for Swift, with <em>no C</em> underneath.</h1>
+        <p class="lede">A complete YAML parser, emitter and Codable bridge written in pure Swift. It is memory-safe by construction, every type is <code>Sendable</code>, and hostile input fails with an error instead of a crash, on any thread.</p>
+        <div class="actions">
+          <a class="button primary" href="#install">Add to your package</a>
+          <a class="button" href="https://github.com/mackoj/swift-yaml/blob/main/docs/migrating-from-yams.md">Migrating from Yams</a>
+        </div>
+      </div>
+      <div class="pair" aria-label="A YAML file and the Swift code that reads it">
+        <div class="pane">
+          <div class="pane-label"><span>service.yaml</span><span>YAML</span></div>
+<pre><span class="k">name</span>: <span class="s">web</span>
+<span class="k">replicas</span>: 3
+<span class="k">ports</span>: [80, 443]
+<span class="k">debug</span>: <span class="s">no</span>   <span class="c"># a string in YAML 1.2</span></pre>
+        </div>
+        <div class="pane">
+          <div class="pane-label"><span>Service.swift</span><span>Swift</span></div>
+<pre><span class="kw">import</span> YAML
+
+<span class="kw">struct</span> Service: Codable, Sendable {
+    <span class="kw">var</span> name: String
+    <span class="kw">var</span> replicas: Int
+    <span class="kw">var</span> ports: [Int]
+}
+
+<span class="kw">let</span> service = <span class="kw">try</span> YAMLDecoder()
+    .decode(Service.<span class="kw">self</span>, from: text)</pre>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <div class="proof">
+    <div class="wrap">
+      <div><strong>402 / 402</strong><span>yaml-test-suite cases, events and errors</span></div>
+      <div><strong>0</strong><span>dependencies: no Foundation, no libyaml</span></div>
+      <div><strong>512 levels</strong><span>of nesting, safe on a 512 KiB thread</span></div>
+      <div><strong>3.2×</strong><span>faster than Yams at loading a large file</span></div>
+    </div>
+  </div>
+
+  <section class="topic" id="safety">
+    <div class="wrap">
+      <p class="key">safety</p>
+      <div>
+        <h2>Untrusted YAML can't take your process down.</h2>
+        <p class="intro">Configuration files come from users, pull requests and the network. swift-yaml treats every one of them as hostile: no C to overflow, no unbounded recursion, and every failure is a typed error with a line and column.</p>
+        <ul class="points">
+          <li><h3>Pure Swift, strict memory safety</h3><p>Built with Swift's strict memory safety checking and without a single C dependency. Yams wraps libyaml; swift-yaml has no C code to audit.</p></li>
+          <li><h3>Bounded nesting and alias expansion</h3><p><code>YAMLLimits</code> caps nesting at 512 levels and alias expansion at a million nodes, so a "billion laughs" document fails with <code>.limitExceeded</code>.</p></li>
+          <li><h3>No recursion per level</h3><p>Composing, constructing, comparing, hashing and emitting walk nested collections with explicit stacks. Depth never depends on the size of the thread's stack.</p></li>
+          <li><h3>Validated input</h3><p>UTF-8, UTF-16 and UTF-32 with or without a byte order mark. Overlong sequences, lone surrogates and control characters are rejected, as in libyaml's reader tests.</p></li>
+        </ul>
+        <div class="code-block error-sample">
+          <div class="pane-label"><span>YAMLError</span><span>typed throws</span></div>
+<pre>2:1: error: scanner: found a line of a flow collection with insufficient indentation:
+b: 3
+<span class="caret">^</span></pre>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="topic" id="concurrency">
+    <div class="wrap">
+      <p class="key">concurrency</p>
+      <div>
+        <h2>Built for Swift 6 strict concurrency.</h2>
+        <p class="intro">Every public type is a <code>Sendable</code> value and parsing touches no shared state. Parse in task groups, actors or background queues without locks or <code>@unchecked</code> workarounds.</p>
+        <ul class="points">
+          <li><h3>Sendable everywhere</h3><p><code>YAMLValue</code>, <code>YAMLNode</code>, <code>YAMLDocument</code>, options, errors, encoder and decoder: all value types that cross isolation boundaries freely.</p></li>
+          <li><h3>Safe on small stacks</h3><p>Swift concurrency and Dispatch threads have 512 KiB of stack. swift-yaml's tests parse, compare and emit 512-level documents on a thread of exactly that size.</p></li>
+          <li><h3>A <code>~Copyable</code> streaming parser</h3><p><code>YAMLParser</code> can't be copied by accident, so its state always has one owner while it hands out events.</p></li>
+          <li><h3>No global state</h3><p>No shared caches, no singletons and no C library state, so two documents never interfere.</p></li>
+        </ul>
+        <div class="code-block">
+          <div class="pane-label"><span>Parse many files in parallel</span><span>Swift</span></div>
+<pre><span class="kw">let</span> values = <span class="kw">try await</span> withThrowingTaskGroup(of: YAMLValue.<span class="kw">self</span>) { group <span class="kw">in</span>
+    <span class="kw">for</span> text <span class="kw">in</span> texts { group.addTask { <span class="kw">try</span> YAMLValue(parsing: text) } }
+    <span class="kw">return try await</span> group.reduce(into: []) { $0.append($1) }
+}</pre>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="topic" id="performance">
+    <div class="wrap">
+      <p class="key">performance</p>
+      <div>
+        <h2>Two to three times faster than Yams at reading YAML.</h2>
+        <p class="intro">Pure Swift with no C bridge to cross: the scanner works directly on UTF-8 bytes and builds each string once. Reading a large file takes 2 to 4 times fewer allocations than Yams. Emitting is the exception, where Yams' libyaml writer is still faster.</p>
+        <div class="table-scroll">
+          <table>
+            <thead>
+              <tr><th>Task, large catalogue</th><th class="num">swift-yaml</th><th class="num">Yams</th><th class="num">Speed-up</th><th class="bar-cell" aria-hidden="true"></th></tr>
+            </thead>
+            <tbody>
+              <tr><td>Parse to a value<br><span style="color:var(--muted);font-size:0.85rem"><code>YAMLValue(parsing:)</code> / <code>Yams.load</code></span></td><td class="num">70.1 ms</td><td class="num">227.4 ms</td><td class="num"><span class="ratio">3.2× faster</span></td><td class="bar-cell"><div class="meter" role="img" aria-label="swift-yaml takes 31% of the slower time"><i style="width:31%"></i></div></td></tr>
+              <tr><td>Compose a node graph<br><span style="color:var(--muted);font-size:0.85rem"><code>YAMLDocument.parse</code> / <code>Yams.compose</code></span></td><td class="num">52.7 ms</td><td class="num">140.5 ms</td><td class="num"><span class="ratio">2.7× faster</span></td><td class="bar-cell"><div class="meter" role="img" aria-label="swift-yaml takes 38% of the slower time"><i style="width:38%"></i></div></td></tr>
+              <tr><td>Decode with Codable<br><span style="color:var(--muted);font-size:0.85rem"><code>YAMLDecoder</code> / Yams' <code>YAMLDecoder</code></span></td><td class="num">92.2 ms</td><td class="num">162.4 ms</td><td class="num"><span class="ratio">1.8× faster</span></td><td class="bar-cell"><div class="meter" role="img" aria-label="swift-yaml takes 57% of the slower time"><i style="width:57%"></i></div></td></tr>
+              <tr><td>Encode with Codable<br><span style="color:var(--muted);font-size:0.85rem"><code>YAMLEncoder</code> / Yams' <code>YAMLEncoder</code></span></td><td class="num">198.2 ms</td><td class="num">583.0 ms</td><td class="num"><span class="ratio">2.9× faster</span></td><td class="bar-cell"><div class="meter" role="img" aria-label="swift-yaml takes 34% of the slower time"><i style="width:34%"></i></div></td></tr>
+              <tr><td>Emit YAML text<br><span style="color:var(--muted);font-size:0.85rem">value via <code>YAMLEmitter</code> / node via <code>Yams.serialize</code></span></td><td class="num">97.5 ms</td><td class="num">35.9 ms</td><td class="num"><span class="ratio">2.7× slower</span></td><td class="bar-cell"><div class="meter" role="img" aria-label="swift-yaml takes 100% of the slower time"><i style="width:100%"></i></div></td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="note">Median (p50) wall-clock time of a release build on an Apple silicon Mac with macOS, measured with package-benchmark on a generated catalogue file. The bar shows each swift-yaml time as a share of the slower of the two. Run <code>swift package --package-path Benchmarks benchmark</code> to reproduce.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="topic" id="api">
+    <div class="wrap">
+      <p class="key">api</p>
+      <div>
+        <h2>A modern Swift API at every level.</h2>
+        <p class="intro">Pick the level you need: a streaming event parser, a node graph with tags, anchors and source locations, an order-preserving value, or Codable.</p>
+        <ul class="points">
+          <li><h3>Typed throws</h3><p>Every parsing call throws <code>YAMLError</code>, so <code>catch</code> blocks know the error type without casting.</p></li>
+          <li><h3>Borrowed input</h3><p>Parse an array, a slice, <code>Data</code> or a borrowed <code>Span&lt;UInt8&gt;</code> without copying it first.</p></li>
+          <li><h3><code>YAMLValue</code></h3><p>Order-preserving, <code>Hashable</code>, <code>Codable</code> and expressible by literals. Its <code>description</code> is YAML.</p></li>
+          <li><h3>An emitter that round-trips</h3><p>Picks a style for every scalar so it reads back identically, and keeps the styles, tags and anchors of a <code>YAMLNode</code>.</p></li>
+        </ul>
+        <div class="code-block">
+          <div class="pane-label"><span>Values and literals</span><span>Swift</span></div>
+<pre><span class="kw">let</span> config = <span class="kw">try</span> YAMLValue(parsing: <span class="s">"name: web\nports: [80, 443]"</span>)
+
+config[<span class="s">"name"</span>]?.stringValue      <span class="c">// "web"</span>
+config[<span class="s">"ports"</span>]?[1]?.intValue    <span class="c">// 443</span>
+config == [<span class="s">"name"</span>: <span class="s">"web"</span>, <span class="s">"ports"</span>: [80, 443]]   <span class="c">// true</span></pre>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="topic" id="conformance">
+    <div class="wrap">
+      <p class="key">conformance</p>
+      <div>
+        <h2>The whole spec, checked against the official tests.</h2>
+        <p class="intro">Block and flow collections, all five scalar styles, anchors and aliases, tags and <code>%TAG</code> handles, directives, multi-document streams and complex keys.</p>
+        <ul class="points">
+          <li><h3>yaml-test-suite</h3><p>All 402 cases (events and errors), all 279 JSON comparisons, and a round trip of all 308 valid inputs through its own emitter.</p></li>
+          <li><h3>RFC 9512</h3><p>The YAML media type: encoding detection, fragment identifiers (<code>#*anchor</code>, <code>#/json/pointer</code>) and protection against alias bombs.</p></li>
+          <li><h3>Every schema</h3><p>Failsafe, JSON and core (the YAML 1.2 default), plus YAML 1.1 with merge keys, picked by a <code>%YAML 1.1</code> directive or on request.</p></li>
+          <li><h3>Yams' and libyaml's tests</h3><p>Yams' test suite and libyaml's reader, nesting and emitter tests, ported to Swift Testing.</p></li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <section class="install" id="install">
+    <div class="wrap">
+      <div>
+        <h2>Add it to your package.</h2>
+        <p class="intro">Swift 6.2 or later. Linux needs nothing beyond the standard library and libm; Apple platforms need OS 26.</p>
+        <p class="note">Coming from Yams? The <a href="https://github.com/mackoj/swift-yaml/blob/main/docs/migrating-from-yams.md">migration guide</a> maps its API to this one.</p>
+      </div>
+      <div class="code-block">
+        <div class="copy-row"><button class="copy" type="button" id="copy-install" data-target="install-snippet">Copy</button></div>
+<pre id="install-snippet"><span class="k">dependencies</span>: [
+    .package(url: <span class="s">"https://github.com/mackoj/swift-yaml.git"</span>, from: <span class="s">"0.1.0"</span>),
+],
+<span class="k">targets</span>: [
+    .target(name: <span class="s">"MyTool"</span>, dependencies: [
+        .product(name: <span class="s">"YAML"</span>, package: <span class="s">"swift-yaml"</span>),
+    ]),
+]</pre>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>swift-yaml is MIT licensed.</span>
+    <span><a href="https://github.com/mackoj/swift-yaml">Source</a> · <a href="https://swiftpackageindex.com/mackoj/swift-yaml/documentation/yaml">API reference</a> · <a href="https://github.com/mackoj/swift-yaml/blob/main/CHANGELOG.md">Changelog</a></span>
+  </div>
+</footer>
+
+<script>
+  document.querySelectorAll(".copy").forEach(function (button) {
+    button.addEventListener("click", function () {
+      var target = document.getElementById(button.dataset.target);
+      var text = target ? target.innerText : "";
+      var done = function () { button.textContent = "Copied"; setTimeout(function () { button.textContent = "Copy"; }, 1600); };
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(done, function () { selectText(target); });
+      } else {
+        selectText(target);
+      }
+    });
+  });
+  function selectText(element) {
+    if (!element) return;
+    var range = document.createRange();
+    range.selectNodeContents(element);
+    var selection = window.getSelection();
+    selection.removeAllRanges();
+    selection.addRange(range);
+  }
+</script>
+</body>
+</html>

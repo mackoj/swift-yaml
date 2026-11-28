@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/mackoj/swift-yaml/actions/workflows/ci.yml/badge.svg)](https://github.com/mackoj/swift-yaml/actions/workflows/ci.yml)
 
-**[API reference](https://swiftpackageindex.com/mackoj/swift-yaml/documentation/yaml)**
+**[Website](https://mackoj.github.io/swift-yaml/)** · **[API reference](https://swiftpackageindex.com/mackoj/swift-yaml/documentation/yaml)**
 
 A complete YAML 1.2 implementation in pure Swift — no Foundation, no dependencies — built to replace
 [Yams](https://github.com/jpsim/Yams) without its C core (libyaml).
