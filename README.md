@@ -36,6 +36,8 @@ targets: [
 ]
 ```
 
+Coming from Yams? [Migrating from Yams](docs/migrating-from-yams.md) maps its API to this one.
+
 ## Usage
 
 ### Values
