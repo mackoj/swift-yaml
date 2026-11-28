@@ -110,16 +110,13 @@ import YAML
     }
 
     // MARK: Date Strategy Tests (Date -> YAMLTimestamp)
-    // swift-yaml bug: `YAMLTimestamp` is documented to encode/decode as itself, but it does not conform to `Codable`
-    // (the coder special-cases it, yet `T: Codable` APIs can't accept it). `TimestampBox` routes it through `YAMLNode`.
 
     // Yams: EncoderTests.testEncodingDate (`Date()` -> an arbitrary timestamp with a time zone and fraction)
     @Test func encodingDate() {
         roundTrip(
-            of: TimestampBox(
-                YAMLTimestamp(
-                    year: 2026, month: 11, day: 28, hour: 1, minute: 14, second: 24, nanosecond: 339_000_000,
-                    utcOffset: 3600)))
+            of: YAMLTimestamp(
+                year: 2026, month: 11, day: 28, hour: 1, minute: 14, second: 24, nanosecond: 339_000_000,
+                utcOffset: 3600))
     }
 
     // Yams: EncoderTests.testEncodingDateMillisecondsSince1970
@@ -128,16 +125,15 @@ import YAML
         #expect(timestamp.timeIntervalSince1970 == 1000)
         // Yams writes a plain "1970-01-01T00:16:40Z" (implicit in YAML 1.1); timestamps are not implicit in the
         // YAML 1.2 core schema, so we keep the tag explicit.
-        roundTrip(of: TimestampBox(timestamp), expectedYAML: "!!timestamp 1970-01-01T00:16:40Z\n")
+        roundTrip(of: timestamp, expectedYAML: "!!timestamp 1970-01-01T00:16:40Z\n")
     }
 
     // Yams: EncoderTests.testEncodingDateWithNanosecondGreaterThan999499977
     @Test func encodingDateWithNanosecondGreaterThan999499977() {
         roundTrip(
-            of: TimestampBox(
-                YAMLTimestamp(
-                    year: 2026, month: 11, day: 28, hour: 0, minute: 14, second: 24, nanosecond: 999_499_977,
-                    utcOffset: 0)))
+            of: YAMLTimestamp(
+                year: 2026, month: 11, day: 28, hour: 0, minute: 14, second: 24, nanosecond: 999_499_977,
+                utcOffset: 0))
     }
 
     // MARK: Data Tests (Data -> [UInt8])
@@ -206,10 +202,8 @@ import YAML
         expectDecode(Int.self, from: "10", 10)
         expectDecode(Double.self, from: "10.5", 10.5)
 
-        withKnownIssue("swift-yaml bug: a quoted scalar ('10') decodes as a number") {
-            expectDecodeFails(Int.self, from: "'10'")
-            expectDecodeFails(Double.self, from: "'10.5'")
-        }
+        expectDecodeFails(Int.self, from: "'10'")
+        expectDecodeFails(Double.self, from: "'10.5'")
     }
 
     // Yams: EncoderTests.testValuesInSingleValueContainer
@@ -335,9 +329,7 @@ import YAML
     @Test func decodingConcreteTypeParameter() throws {
         let yaml = try YAMLEncoder().encode(Employee.testValue)
         let decoded = try YAMLDecoder().decode(Employee.self as Person.Type, from: yaml)
-        withKnownIssue("swift-yaml bug: decode(_:from:) ignores the dynamic metatype and builds the static type") {
-            #expect(type(of: decoded) == Employee.self, "Expected Employee; got \(type(of: decoded))")
-        }
+        #expect(type(of: decoded) == Employee.self, "Expected Employee; got \(type(of: decoded))")
     }
 
     // Yams: EncoderTests.testDecodingAnchors
@@ -543,11 +535,9 @@ import YAML
 
         #expect(desired.unquotedBool == .bool(true))
         #expect(desired.explicitBool == .bool(true))
-        withKnownIssue("swift-yaml bug: !!str / quoted 'true' decodes as Bool") {
-            #expect(desired.explicitStringNotBool == .string("true"))
-            #expect(desired.singleQuotedStringNotBool == .string("true"))
-            #expect(desired.doubleQuotedStringNotBool == .string("true"))
-        }
+        #expect(desired.explicitStringNotBool == .string("true"))
+        #expect(desired.singleQuotedStringNotBool == .string("true"))
+        #expect(desired.doubleQuotedStringNotBool == .string("true"))
     }
 }
 
@@ -891,7 +881,8 @@ private func expectEqualPaths(
     sourceLocation: Testing.SourceLocation = #_sourceLocation
 ) {
     guard lhs.count == rhs.count else {
-        Issue.record("\(prefix) [CodingKey].count mismatch: \(lhs.count) != \(rhs.count)", sourceLocation: sourceLocation)
+        Issue.record(
+            "\(prefix) [CodingKey].count mismatch: \(lhs.count) != \(rhs.count)", sourceLocation: sourceLocation)
         return
     }
     for (key1, key2) in zip(lhs, rhs) {
@@ -1157,12 +1148,14 @@ private struct NestedContainersTestType: Codable, Equatable {
 
         if self.testSuperCoder {
             expectEqualPaths(encoder.codingPath, [], "Top-level Encoder's codingPath changed.")
-            expectEqualPaths(topLevelContainer.codingPath, [], "New first-level keyed container has non-empty codingPath.")
+            expectEqualPaths(
+                topLevelContainer.codingPath, [], "New first-level keyed container has non-empty codingPath.")
 
             let superEncoder = topLevelContainer.superEncoder(forKey: .a)
             expectEqualPaths(encoder.codingPath, [], "Top-level Encoder's codingPath changed.")
             expectEqualPaths(topLevelContainer.codingPath, [], "First-level keyed container's codingPath changed.")
-            expectEqualPaths(superEncoder.codingPath, [TopLevelCodingKeys.a], "New superEncoder had unexpected codingPath.")
+            expectEqualPaths(
+                superEncoder.codingPath, [TopLevelCodingKeys.a], "New superEncoder had unexpected codingPath.")
             testNestedContainers(in: superEncoder, baseCodingPath: [TopLevelCodingKeys.a])
         } else {
             testNestedContainers(in: encoder, baseCodingPath: [])
@@ -1175,29 +1168,48 @@ private struct NestedContainersTestType: Codable, Equatable {
         // codingPath should not change upon fetching a non-nested container.
         var firstLevelContainer = encoder.container(keyedBy: TopLevelCodingKeys.self)
         expectEqualPaths(encoder.codingPath, baseCodingPath, "Top-level Encoder's codingPath changed.")
-        expectEqualPaths(firstLevelContainer.codingPath, baseCodingPath, "New first-level keyed container has non-empty codingPath.")
+        expectEqualPaths(
+            firstLevelContainer.codingPath, baseCodingPath, "New first-level keyed container has non-empty codingPath.")
 
         // Nested Keyed Container
         do {
             // Nested container for key should have a new key pushed on.
-            var secondLevelContainer = firstLevelContainer.nestedContainer(keyedBy: IntermediateCodingKeys.self, forKey: .a)
+            var secondLevelContainer = firstLevelContainer.nestedContainer(
+                keyedBy: IntermediateCodingKeys.self, forKey: .a)
             expectEqualPaths(encoder.codingPath, baseCodingPath, "Top-level Encoder's codingPath changed.")
-            expectEqualPaths(firstLevelContainer.codingPath, baseCodingPath, "First-level keyed container's codingPath changed.")
-            expectEqualPaths(secondLevelContainer.codingPath, baseCodingPath + [TopLevelCodingKeys.a], "New second-level keyed container had unexpected codingPath.")
+            expectEqualPaths(
+                firstLevelContainer.codingPath, baseCodingPath, "First-level keyed container's codingPath changed.")
+            expectEqualPaths(
+                secondLevelContainer.codingPath, baseCodingPath + [TopLevelCodingKeys.a],
+                "New second-level keyed container had unexpected codingPath.")
 
             // Inserting a keyed container should not change existing coding paths.
-            let thirdLevelContainerKeyed = secondLevelContainer.nestedContainer(keyedBy: IntermediateCodingKeys.self, forKey: .one)
+            let thirdLevelContainerKeyed = secondLevelContainer.nestedContainer(
+                keyedBy: IntermediateCodingKeys.self, forKey: .one)
             expectEqualPaths(encoder.codingPath, baseCodingPath, "Top-level Encoder's codingPath changed.")
-            expectEqualPaths(firstLevelContainer.codingPath, baseCodingPath, "First-level keyed container's codingPath changed.")
-            expectEqualPaths(secondLevelContainer.codingPath, baseCodingPath + [TopLevelCodingKeys.a], "Second-level keyed container's codingPath changed.")
-            expectEqualPaths(thirdLevelContainerKeyed.codingPath, baseCodingPath + [TopLevelCodingKeys.a, IntermediateCodingKeys.one], "New third-level keyed container had unexpected codingPath.")
+            expectEqualPaths(
+                firstLevelContainer.codingPath, baseCodingPath, "First-level keyed container's codingPath changed.")
+            expectEqualPaths(
+                secondLevelContainer.codingPath, baseCodingPath + [TopLevelCodingKeys.a],
+                "Second-level keyed container's codingPath changed.")
+            expectEqualPaths(
+                thirdLevelContainerKeyed.codingPath,
+                baseCodingPath + [TopLevelCodingKeys.a, IntermediateCodingKeys.one],
+                "New third-level keyed container had unexpected codingPath.")
 
             // Inserting an unkeyed container should not change existing coding paths.
             let thirdLevelContainerUnkeyed = secondLevelContainer.nestedUnkeyedContainer(forKey: .two)
             expectEqualPaths(encoder.codingPath, baseCodingPath + [], "Top-level Encoder's codingPath changed.")
-            expectEqualPaths(firstLevelContainer.codingPath, baseCodingPath + [], "First-level keyed container's codingPath changed.")
-            expectEqualPaths(secondLevelContainer.codingPath, baseCodingPath + [TopLevelCodingKeys.a], "Second-level keyed container's codingPath changed.")
-            expectEqualPaths(thirdLevelContainerUnkeyed.codingPath, baseCodingPath + [TopLevelCodingKeys.a, IntermediateCodingKeys.two], "New third-level unkeyed container had unexpected codingPath.")
+            expectEqualPaths(
+                firstLevelContainer.codingPath, baseCodingPath + [], "First-level keyed container's codingPath changed."
+            )
+            expectEqualPaths(
+                secondLevelContainer.codingPath, baseCodingPath + [TopLevelCodingKeys.a],
+                "Second-level keyed container's codingPath changed.")
+            expectEqualPaths(
+                thirdLevelContainerUnkeyed.codingPath,
+                baseCodingPath + [TopLevelCodingKeys.a, IntermediateCodingKeys.two],
+                "New third-level unkeyed container had unexpected codingPath.")
         }
 
         // Nested Unkeyed Container
@@ -1205,22 +1217,35 @@ private struct NestedContainersTestType: Codable, Equatable {
             // Nested container for key should have a new key pushed on.
             var secondLevelContainer = firstLevelContainer.nestedUnkeyedContainer(forKey: .b)
             expectEqualPaths(encoder.codingPath, baseCodingPath, "Top-level Encoder's codingPath changed.")
-            expectEqualPaths(firstLevelContainer.codingPath, baseCodingPath, "First-level keyed container's codingPath changed.")
-            expectEqualPaths(secondLevelContainer.codingPath, baseCodingPath + [TopLevelCodingKeys.b], "New second-level keyed container had unexpected codingPath.")
+            expectEqualPaths(
+                firstLevelContainer.codingPath, baseCodingPath, "First-level keyed container's codingPath changed.")
+            expectEqualPaths(
+                secondLevelContainer.codingPath, baseCodingPath + [TopLevelCodingKeys.b],
+                "New second-level keyed container had unexpected codingPath.")
 
             // Appending a keyed container should not change existing coding paths.
             let thirdLevelContainerKeyed = secondLevelContainer.nestedContainer(keyedBy: IntermediateCodingKeys.self)
             expectEqualPaths(encoder.codingPath, baseCodingPath, "Top-level Encoder's codingPath changed.")
-            expectEqualPaths(firstLevelContainer.codingPath, baseCodingPath, "First-level keyed container's codingPath changed.")
-            expectEqualPaths(secondLevelContainer.codingPath, baseCodingPath + [TopLevelCodingKeys.b], "Second-level unkeyed container's codingPath changed.")
-            expectEqualPaths(thirdLevelContainerKeyed.codingPath, baseCodingPath + [TopLevelCodingKeys.b, IndexKey(0)], "New third-level keyed container had unexpected codingPath.")
+            expectEqualPaths(
+                firstLevelContainer.codingPath, baseCodingPath, "First-level keyed container's codingPath changed.")
+            expectEqualPaths(
+                secondLevelContainer.codingPath, baseCodingPath + [TopLevelCodingKeys.b],
+                "Second-level unkeyed container's codingPath changed.")
+            expectEqualPaths(
+                thirdLevelContainerKeyed.codingPath, baseCodingPath + [TopLevelCodingKeys.b, IndexKey(0)],
+                "New third-level keyed container had unexpected codingPath.")
 
             // Appending an unkeyed container should not change existing coding paths.
             let thirdLevelContainerUnkeyed = secondLevelContainer.nestedUnkeyedContainer()
             expectEqualPaths(encoder.codingPath, baseCodingPath, "Top-level Encoder's codingPath changed.")
-            expectEqualPaths(firstLevelContainer.codingPath, baseCodingPath, "First-level keyed container's codingPath changed.")
-            expectEqualPaths(secondLevelContainer.codingPath, baseCodingPath + [TopLevelCodingKeys.b], "Second-level unkeyed container's codingPath changed.")
-            expectEqualPaths(thirdLevelContainerUnkeyed.codingPath, baseCodingPath + [TopLevelCodingKeys.b, IndexKey(1)], "New third-level unkeyed container had unexpected codingPath.")
+            expectEqualPaths(
+                firstLevelContainer.codingPath, baseCodingPath, "First-level keyed container's codingPath changed.")
+            expectEqualPaths(
+                secondLevelContainer.codingPath, baseCodingPath + [TopLevelCodingKeys.b],
+                "Second-level unkeyed container's codingPath changed.")
+            expectEqualPaths(
+                thirdLevelContainerUnkeyed.codingPath, baseCodingPath + [TopLevelCodingKeys.b, IndexKey(1)],
+                "New third-level unkeyed container had unexpected codingPath.")
         }
     }
 
@@ -1229,12 +1254,14 @@ private struct NestedContainersTestType: Codable, Equatable {
         testSuperCoder = try topLevelContainer.decode(Bool.self, forKey: .testSuperCoder)
         if self.testSuperCoder {
             expectEqualPaths(decoder.codingPath, [], "Top-level Decoder's codingPath changed.")
-            expectEqualPaths(topLevelContainer.codingPath, [], "New first-level keyed container has non-empty codingPath.")
+            expectEqualPaths(
+                topLevelContainer.codingPath, [], "New first-level keyed container has non-empty codingPath.")
 
             let superDecoder = try topLevelContainer.superDecoder(forKey: .a)
             expectEqualPaths(decoder.codingPath, [], "Top-level Decoder's codingPath changed.")
             expectEqualPaths(topLevelContainer.codingPath, [], "First-level keyed container's codingPath changed.")
-            expectEqualPaths(superDecoder.codingPath, [TopLevelCodingKeys.a], "New superDecoder had unexpected codingPath.")
+            expectEqualPaths(
+                superDecoder.codingPath, [TopLevelCodingKeys.a], "New superDecoder had unexpected codingPath.")
             try testNestedContainers(in: superDecoder, baseCodingPath: [TopLevelCodingKeys.a])
         } else {
             try testNestedContainers(in: decoder, baseCodingPath: [])
@@ -1247,29 +1274,48 @@ private struct NestedContainersTestType: Codable, Equatable {
         // codingPath should not change upon fetching a non-nested container.
         let firstLevelContainer = try decoder.container(keyedBy: TopLevelCodingKeys.self)
         expectEqualPaths(decoder.codingPath, baseCodingPath, "Top-level Decoder's codingPath changed.")
-        expectEqualPaths(firstLevelContainer.codingPath, baseCodingPath, "New first-level keyed container has non-empty codingPath.")
+        expectEqualPaths(
+            firstLevelContainer.codingPath, baseCodingPath, "New first-level keyed container has non-empty codingPath.")
 
         // Nested Keyed Container
         do {
             // Nested container for key should have a new key pushed on.
-            let secondLevelContainer = try firstLevelContainer.nestedContainer(keyedBy: IntermediateCodingKeys.self, forKey: .a)
+            let secondLevelContainer = try firstLevelContainer.nestedContainer(
+                keyedBy: IntermediateCodingKeys.self, forKey: .a)
             expectEqualPaths(decoder.codingPath, baseCodingPath, "Top-level Decoder's codingPath changed.")
-            expectEqualPaths(firstLevelContainer.codingPath, baseCodingPath, "First-level keyed container's codingPath changed.")
-            expectEqualPaths(secondLevelContainer.codingPath, baseCodingPath + [TopLevelCodingKeys.a], "New second-level keyed container had unexpected codingPath.")
+            expectEqualPaths(
+                firstLevelContainer.codingPath, baseCodingPath, "First-level keyed container's codingPath changed.")
+            expectEqualPaths(
+                secondLevelContainer.codingPath, baseCodingPath + [TopLevelCodingKeys.a],
+                "New second-level keyed container had unexpected codingPath.")
 
             // Inserting a keyed container should not change existing coding paths.
-            let thirdLevelContainerKeyed = try secondLevelContainer.nestedContainer(keyedBy: IntermediateCodingKeys.self, forKey: .one)
+            let thirdLevelContainerKeyed = try secondLevelContainer.nestedContainer(
+                keyedBy: IntermediateCodingKeys.self, forKey: .one)
             expectEqualPaths(decoder.codingPath, baseCodingPath, "Top-level Decoder's codingPath changed.")
-            expectEqualPaths(firstLevelContainer.codingPath, baseCodingPath, "First-level keyed container's codingPath changed.")
-            expectEqualPaths(secondLevelContainer.codingPath, baseCodingPath + [TopLevelCodingKeys.a], "Second-level keyed container's codingPath changed.")
-            expectEqualPaths(thirdLevelContainerKeyed.codingPath, baseCodingPath + [TopLevelCodingKeys.a, IntermediateCodingKeys.one], "New third-level keyed container had unexpected codingPath.")
+            expectEqualPaths(
+                firstLevelContainer.codingPath, baseCodingPath, "First-level keyed container's codingPath changed.")
+            expectEqualPaths(
+                secondLevelContainer.codingPath, baseCodingPath + [TopLevelCodingKeys.a],
+                "Second-level keyed container's codingPath changed.")
+            expectEqualPaths(
+                thirdLevelContainerKeyed.codingPath,
+                baseCodingPath + [TopLevelCodingKeys.a, IntermediateCodingKeys.one],
+                "New third-level keyed container had unexpected codingPath.")
 
             // Inserting an unkeyed container should not change existing coding paths.
             let thirdLevelContainerUnkeyed = try secondLevelContainer.nestedUnkeyedContainer(forKey: .two)
             expectEqualPaths(decoder.codingPath, baseCodingPath + [], "Top-level Decoder's codingPath changed.")
-            expectEqualPaths(firstLevelContainer.codingPath, baseCodingPath + [], "First-level keyed container's codingPath changed.")
-            expectEqualPaths(secondLevelContainer.codingPath, baseCodingPath + [TopLevelCodingKeys.a], "Second-level keyed container's codingPath changed.")
-            expectEqualPaths(thirdLevelContainerUnkeyed.codingPath, baseCodingPath + [TopLevelCodingKeys.a, IntermediateCodingKeys.two], "New third-level unkeyed container had unexpected codingPath.")
+            expectEqualPaths(
+                firstLevelContainer.codingPath, baseCodingPath + [], "First-level keyed container's codingPath changed."
+            )
+            expectEqualPaths(
+                secondLevelContainer.codingPath, baseCodingPath + [TopLevelCodingKeys.a],
+                "Second-level keyed container's codingPath changed.")
+            expectEqualPaths(
+                thirdLevelContainerUnkeyed.codingPath,
+                baseCodingPath + [TopLevelCodingKeys.a, IntermediateCodingKeys.two],
+                "New third-level unkeyed container had unexpected codingPath.")
         }
 
         // Nested Unkeyed Container
@@ -1277,50 +1323,41 @@ private struct NestedContainersTestType: Codable, Equatable {
             // Nested container for key should have a new key pushed on.
             var secondLevelContainer = try firstLevelContainer.nestedUnkeyedContainer(forKey: .b)
             expectEqualPaths(decoder.codingPath, baseCodingPath, "Top-level Decoder's codingPath changed.")
-            expectEqualPaths(firstLevelContainer.codingPath, baseCodingPath, "First-level keyed container's codingPath changed.")
-            expectEqualPaths(secondLevelContainer.codingPath, baseCodingPath + [TopLevelCodingKeys.b], "New second-level keyed container had unexpected codingPath.")
+            expectEqualPaths(
+                firstLevelContainer.codingPath, baseCodingPath, "First-level keyed container's codingPath changed.")
+            expectEqualPaths(
+                secondLevelContainer.codingPath, baseCodingPath + [TopLevelCodingKeys.b],
+                "New second-level keyed container had unexpected codingPath.")
 
             // Appending a keyed container should not change existing coding paths.
-            let thirdLevelContainerKeyed = try secondLevelContainer.nestedContainer(keyedBy: IntermediateCodingKeys.self)
+            let thirdLevelContainerKeyed = try secondLevelContainer.nestedContainer(
+                keyedBy: IntermediateCodingKeys.self)
             expectEqualPaths(decoder.codingPath, baseCodingPath, "Top-level Decoder's codingPath changed.")
-            expectEqualPaths(firstLevelContainer.codingPath, baseCodingPath, "First-level keyed container's codingPath changed.")
-            expectEqualPaths(secondLevelContainer.codingPath, baseCodingPath + [TopLevelCodingKeys.b], "Second-level unkeyed container's codingPath changed.")
-            expectEqualPaths(thirdLevelContainerKeyed.codingPath, baseCodingPath + [TopLevelCodingKeys.b, IndexKey(0)], "New third-level keyed container had unexpected codingPath.")
+            expectEqualPaths(
+                firstLevelContainer.codingPath, baseCodingPath, "First-level keyed container's codingPath changed.")
+            expectEqualPaths(
+                secondLevelContainer.codingPath, baseCodingPath + [TopLevelCodingKeys.b],
+                "Second-level unkeyed container's codingPath changed.")
+            expectEqualPaths(
+                thirdLevelContainerKeyed.codingPath, baseCodingPath + [TopLevelCodingKeys.b, IndexKey(0)],
+                "New third-level keyed container had unexpected codingPath.")
 
             // Appending an unkeyed container should not change existing coding paths.
             let thirdLevelContainerUnkeyed = try secondLevelContainer.nestedUnkeyedContainer()
             expectEqualPaths(decoder.codingPath, baseCodingPath, "Top-level Decoder's codingPath changed.")
-            expectEqualPaths(firstLevelContainer.codingPath, baseCodingPath, "First-level keyed container's codingPath changed.")
-            expectEqualPaths(secondLevelContainer.codingPath, baseCodingPath + [TopLevelCodingKeys.b], "Second-level unkeyed container's codingPath changed.")
-            expectEqualPaths(thirdLevelContainerUnkeyed.codingPath, baseCodingPath + [TopLevelCodingKeys.b, IndexKey(1)], "New third-level unkeyed container had unexpected codingPath.")
+            expectEqualPaths(
+                firstLevelContainer.codingPath, baseCodingPath, "First-level keyed container's codingPath changed.")
+            expectEqualPaths(
+                secondLevelContainer.codingPath, baseCodingPath + [TopLevelCodingKeys.b],
+                "Second-level unkeyed container's codingPath changed.")
+            expectEqualPaths(
+                thirdLevelContainerUnkeyed.codingPath, baseCodingPath + [TopLevelCodingKeys.b, IndexKey(1)],
+                "New third-level unkeyed container had unexpected codingPath.")
         }
     }
 }
 
 // MARK: - Helper Types
-
-/// Encodes a `YAMLTimestamp` as a `!!timestamp` node and decodes it from the node's text.
-private struct TimestampBox: Codable, Equatable {
-    let timestamp: YAMLTimestamp
-
-    init(_ timestamp: YAMLTimestamp) {
-        self.timestamp = timestamp
-    }
-
-    init(from decoder: any Decoder) throws {
-        let node = try decoder.singleValueContainer().decode(YAMLNode.self)
-        guard let text = node.scalar, let timestamp = YAMLTimestamp(text) else {
-            throw DecodingError.dataCorrupted(
-                DecodingError.Context(codingPath: decoder.codingPath, debugDescription: "expected a timestamp"))
-        }
-        self.timestamp = timestamp
-    }
-
-    func encode(to encoder: any Encoder) throws {
-        var container = encoder.singleValueContainer()
-        try container.encode(YAMLNode(timestamp.description, tag: .timestamp))
-    }
-}
 
 /// The expected key of a sequence element (Yams' `_TestKey(index:)`).
 private struct IndexKey: CodingKey {

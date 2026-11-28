@@ -256,6 +256,9 @@ private struct Writer {
             newline()
         }
         if let version {
+            guard version.major == 1 else {
+                throw YAMLError(.emitter, "incompatible %YAML directive \(version)")
+            }
             put("%YAML \(version)")
             newline()
         }

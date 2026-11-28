@@ -100,7 +100,8 @@ private let simple = Simple(nested: NestedStruct(stringValue: "it's a value"), i
                 """
         ) { $0.anchor = "simple" }
 
-        let node = try YAMLDecoder().decode(YAMLNode.self, from: "&simple\nnested:\n  stringValue: it's a value\nintValue: 52\n")
+        let node = try YAMLDecoder().decode(
+            YAMLNode.self, from: "&simple\nnested:\n  stringValue: it's a value\nintValue: 52\n")
         #expect(node.anchor == "simple")
     }
 
@@ -332,33 +333,36 @@ private let simple = Simple(nested: NestedStruct(stringValue: "it's a value"), i
 
     // Yams: AnchorAliasingTests.testMetaPropertyKeyExposure_anchors
     @Test func metaPropertyKeyExposureAnchors() throws {
-        try metaPropertyKeyExposure(source: """
-            &foo
-            someInt: 120
-            someString: beep
+        try metaPropertyKeyExposure(
+            source: """
+                &foo
+                someInt: 120
+                someString: beep
 
-            """)
+                """)
     }
 
     // Yams: AnchorAliasingTests.testMetaPropertyKeyExposure_tags
     @Test func metaPropertyKeyExposureTags() throws {
-        try metaPropertyKeyExposure(source: """
-            !<simple>
-            someInt: 120
-            someString: beep
+        try metaPropertyKeyExposure(
+            source: """
+                !<simple>
+                someInt: 120
+                someString: beep
 
-            """)
+                """)
     }
 
     // Yams: AnchorAliasingTests.testMetaPropertyKeyExposure_tags_and_anchors
     @Test func metaPropertyKeyExposureTagsAndAnchors() throws {
-        try metaPropertyKeyExposure(source: """
-            !<simple>
-            &foo
-            someInt: 120
-            someString: beep
+        try metaPropertyKeyExposure(
+            source: """
+                !<simple>
+                &foo
+                someInt: 120
+                someString: beep
 
-            """)
+                """)
     }
 
     // Yams: AnchorAliasingTests.testDecoder_anchorPreserving_RawRepresentable_mapping
@@ -461,7 +465,8 @@ private let simple = Simple(nested: NestedStruct(stringValue: "it's a value"), i
     // Yams: TagCodingTests.testStringTypeTagName_withTagPresent_valueNil
     // Yams documents an undesirable behaviour (the tag is injected into a `yamlTag` key); we assert the desired one.
     @Test func stringTypeTagNameWithTagPresentValueNil() throws {
-        let expected = SimpleWithStringTypeTagName(nested: .init(stringValue: "it's a value"), intValue: 52, yamlTag: nil)
+        let expected = SimpleWithStringTypeTagName(
+            nested: .init(stringValue: "it's a value"), intValue: 52, yamlTag: nil)
         let yaml = """
             !<An:Actual:Tag>
             nested:
@@ -623,11 +628,12 @@ private let simple = Simple(nested: NestedStruct(stringValue: "it's a value"), i
     // Yams: AnchorTolerancesTests.testAnchorEncoding_undeclaredBehavior
     @Test func anchorEncodingUndeclaredBehavior() throws {
         let value = Example(myCustomAnchorDeclaration: "I-did-it-myyyyy-way", extraneousValue: 3)
-        #expect(try YAMLEncoder().encode(value) == """
-            myCustomAnchorDeclaration: I-did-it-myyyyy-way
-            extraneousValue: 3
+        #expect(
+            try YAMLEncoder().encode(value) == """
+                myCustomAnchorDeclaration: I-did-it-myyyyy-way
+                extraneousValue: 3
 
-            """)
+                """)
     }
 
     // Yams: AnchorTolerancesTests.testAnchorEncoding_undeclaredBehavior_7
@@ -639,19 +645,21 @@ private let simple = Simple(nested: NestedStruct(stringValue: "it's a value"), i
             var extraneousValue: Int
         }
         let value = Example(yamlAnchor: "I-did-it-myyyyy-way", extraneousValue: 3)
-        #expect(try YAMLEncoder().encode(value) == """
-            yamlAnchor: I-did-it-myyyyy-way
-            extraneousValue: 3
+        #expect(
+            try YAMLEncoder().encode(value) == """
+                yamlAnchor: I-did-it-myyyyy-way
+                extraneousValue: 3
 
-            """)
+                """)
 
         var node = try YAMLEncoder().encodeNode(["extraneousValue": 3])
         node.anchor = "I-did-it-myyyyy-way"
-        #expect(try YAMLEmitter().emit(node) == """
-            &I-did-it-myyyyy-way
-            extraneousValue: 3
+        #expect(
+            try YAMLEmitter().emit(node) == """
+                &I-did-it-myyyyy-way
+                extraneousValue: 3
 
-            """)
+                """)
     }
 
     // Anchors that cannot be written are rejected instead of producing broken YAML.
@@ -664,10 +672,12 @@ private let simple = Simple(nested: NestedStruct(stringValue: "it's a value"), i
     // Yams: AnchorTolerancesTests.testAnchorDecoding_undeclaredBehavior_1
     @Test func anchorDecodingUndeclaredBehavior1() {
         #expect(throws: DecodingError.self) {
-            try YAMLDecoder().decode(Example.self, from: """
-                &a-different-tag
-                extraneousValue: 3
-                """)
+            try YAMLDecoder().decode(
+                Example.self,
+                from: """
+                    &a-different-tag
+                    extraneousValue: 3
+                    """)
         }
     }
 
@@ -677,11 +687,13 @@ private let simple = Simple(nested: NestedStruct(stringValue: "it's a value"), i
             var myCustomAnchorDeclaration: String?
             var extraneousValue: Int
         }
-        let decoded = try YAMLDecoder().decode(Example.self, from: """
-            &a-different-tag
-            extraneousValue: 3
+        let decoded = try YAMLDecoder().decode(
+            Example.self,
+            from: """
+                &a-different-tag
+                extraneousValue: 3
 
-            """)
+                """)
         #expect(decoded == Example(myCustomAnchorDeclaration: nil, extraneousValue: 3))
     }
 
@@ -704,23 +716,27 @@ private let simple = Simple(nested: NestedStruct(stringValue: "it's a value"), i
 
     // Yams: AnchorTolerancesTests.testAnchorDecoding_undeclaredBehavior_3
     @Test func anchorDecodingUndeclaredBehavior3() throws {
-        let decoded = try YAMLDecoder().decode(Example.self, from: """
-            &a-different-tag
-            extraneousValue: 3
-            myCustomAnchorDeclaration: deliver-us-from-evil
+        let decoded = try YAMLDecoder().decode(
+            Example.self,
+            from: """
+                &a-different-tag
+                extraneousValue: 3
+                myCustomAnchorDeclaration: deliver-us-from-evil
 
-            """)
+                """)
         #expect(decoded == Example(myCustomAnchorDeclaration: "deliver-us-from-evil", extraneousValue: 3))
     }
 
     // Yams: AnchorTolerancesTests.testAnchorDecoding_undeclaredBehavior_2
     @Test func anchorDecodingUndeclaredBehavior2() throws {
-        let decoded = try YAMLDecoder().decode(Example.self, from: """
-            &a-different-tag
-            extraneousValue: 3
-            myCustomAnchorDeclaration: "deliver us from |()evil"
+        let decoded = try YAMLDecoder().decode(
+            Example.self,
+            from: """
+                &a-different-tag
+                extraneousValue: 3
+                myCustomAnchorDeclaration: "deliver us from |()evil"
 
-            """)
+                """)
         #expect(decoded == Example(myCustomAnchorDeclaration: "deliver us from |()evil", extraneousValue: 3))
     }
 }
@@ -736,11 +752,12 @@ private let simple = Simple(nested: NestedStruct(stringValue: "it's a value"), i
     // Yams: TagTolerancesTests.testTagEncoding_undeclaredBehavior
     @Test func tagEncodingUndeclaredBehavior() throws {
         let value = Example(myCustomTagDeclaration: "I-did-it-myyyyy-way", extraneousValue: 3)
-        #expect(try YAMLEncoder().encode(value) == """
-            myCustomTagDeclaration: I-did-it-myyyyy-way
-            extraneousValue: 3
+        #expect(
+            try YAMLEncoder().encode(value) == """
+                myCustomTagDeclaration: I-did-it-myyyyy-way
+                extraneousValue: 3
 
-            """)
+                """)
     }
 
     // Yams: TagTolerancesTests.testTagEncoding_undeclaredBehavior_7
@@ -752,19 +769,21 @@ private let simple = Simple(nested: NestedStruct(stringValue: "it's a value"), i
             var extraneousValue: Int
         }
         let value = Example(yamlTag: "I-did-it-myyyyy-way", extraneousValue: 3)
-        #expect(try YAMLEncoder().encode(value) == """
-            yamlTag: I-did-it-myyyyy-way
-            extraneousValue: 3
+        #expect(
+            try YAMLEncoder().encode(value) == """
+                yamlTag: I-did-it-myyyyy-way
+                extraneousValue: 3
 
-            """)
+                """)
 
         var node = try YAMLEncoder().encodeNode(["extraneousValue": 3])
         node.tag = "I-did-it-myyyyy-way"
-        #expect(try YAMLEmitter().emit(node) == """
-            !<I-did-it-myyyyy-way>
-            extraneousValue: 3
+        #expect(
+            try YAMLEmitter().emit(node) == """
+                !<I-did-it-myyyyy-way>
+                extraneousValue: 3
 
-            """)
+                """)
     }
 
     // Yams: TagTolerancesTests.testTagEncoding_undeclaredBehavior_4
@@ -774,11 +793,12 @@ private let simple = Simple(nested: NestedStruct(stringValue: "it's a value"), i
         var node = try YAMLEncoder().encodeNode(["extraneousValue": 3])
         node.tag = "I-did-it-[]-*-|-!-()way"
         let yaml = try YAMLEmitter().emit(node)
-        #expect(yaml == """
-            !<I-did-it-[]-*-%7C-!-()way>
-            extraneousValue: 3
+        #expect(
+            yaml == """
+                !<I-did-it-[]-*-%7C-!-()way>
+                extraneousValue: 3
 
-            """)
+                """)
         let reparsed = try #require(try YAMLDocument.parse(yaml))
         #expect(reparsed.root.mapping?.count == 1)
         #expect(reparsed.root.tag == YAMLTag("I-did-it-[]-*-|-!-()way"))
@@ -787,11 +807,13 @@ private let simple = Simple(nested: NestedStruct(stringValue: "it's a value"), i
     // Yams: TagTolerancesTests.testTagDecoding_undeclaredBehavior_1
     @Test func tagDecodingUndeclaredBehavior1() {
         #expect(throws: DecodingError.self) {
-            try YAMLDecoder().decode(Example.self, from: """
-                !<a-different-tag>
-                extraneousValue: 3
+            try YAMLDecoder().decode(
+                Example.self,
+                from: """
+                    !<a-different-tag>
+                    extraneousValue: 3
 
-                """)
+                    """)
         }
     }
 
@@ -801,11 +823,13 @@ private let simple = Simple(nested: NestedStruct(stringValue: "it's a value"), i
             var myCustomTagDeclaration: String?
             var extraneousValue: Int
         }
-        let decoded = try YAMLDecoder().decode(Example.self, from: """
-            !<a-different-tag>
-            extraneousValue: 3
+        let decoded = try YAMLDecoder().decode(
+            Example.self,
+            from: """
+                !<a-different-tag>
+                extraneousValue: 3
 
-            """)
+                """)
         #expect(decoded == Example(myCustomTagDeclaration: nil, extraneousValue: 3))
     }
 
@@ -829,23 +853,27 @@ private let simple = Simple(nested: NestedStruct(stringValue: "it's a value"), i
 
     // Yams: TagTolerancesTests.testTagDecoding_undeclaredBehavior_3
     @Test func tagDecodingUndeclaredBehavior3() throws {
-        let decoded = try YAMLDecoder().decode(Example.self, from: """
-            !<a-different-tag>
-            extraneousValue: 3
-            myCustomTagDeclaration: deliver-us-from-evil
+        let decoded = try YAMLDecoder().decode(
+            Example.self,
+            from: """
+                !<a-different-tag>
+                extraneousValue: 3
+                myCustomTagDeclaration: deliver-us-from-evil
 
-            """)
+                """)
         #expect(decoded == Example(myCustomTagDeclaration: "deliver-us-from-evil", extraneousValue: 3))
     }
 
     // Yams: TagTolerancesTests.testTagDecoding_undeclaredBehavior_2
     @Test func tagDecodingUndeclaredBehavior2() throws {
-        let decoded = try YAMLDecoder().decode(Example.self, from: """
-            !<a-different-tag>
-            extraneousValue: 3
-            myCustomTagDeclaration: "deliver us from |()evil"
+        let decoded = try YAMLDecoder().decode(
+            Example.self,
+            from: """
+                !<a-different-tag>
+                extraneousValue: 3
+                myCustomTagDeclaration: "deliver us from |()evil"
 
-            """)
+                """)
         #expect(decoded == Example(myCustomTagDeclaration: "deliver us from |()evil", extraneousValue: 3))
     }
 }

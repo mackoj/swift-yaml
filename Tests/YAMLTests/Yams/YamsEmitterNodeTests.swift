@@ -578,15 +578,13 @@ struct YamsYamlErrorTests {
         #expect(yaml.hasPrefix("%YAML 1.3\n"))
         #expect(try YAMLValue(parsing: yaml) == "test")
 
-        // A different major version is incompatible for both, so the emitter should refuse it rather than write a
+        // A different major version is incompatible for both, so the emitter refuses it rather than writing a
         // document its own parser rejects.
         #expect(throws: YAMLError.self) { try YAMLValue(parsing: "%YAML 2.0\n--- test\n") }
-        withKnownIssue("swift-yaml bug: the emitter writes a %YAML 2.0 directive that its own parser rejects") {
-            let error = #expect(throws: YAMLError.self) {
-                try serialize(YAMLNode("test"), .init(version: YAMLVersion(major: 2, minor: 0)))
-            }
-            #expect(error?.kind == .emitter)
+        let error = #expect(throws: YAMLError.self) {
+            try serialize(YAMLNode("test"), .init(version: YAMLVersion(major: 2, minor: 0)))
         }
+        #expect(error?.kind == .emitter)
     }
 
     // Yams: YamlErrorTests.testYamlErrorReader
@@ -594,9 +592,7 @@ struct YamsYamlErrorTests {
         let error = #expect(throws: YAMLError.self) { try YAMLDocument.parse("test: 'テスト\u{12}'") }
         #expect(error?.kind == .invalidInput)
         #expect(error?.location?.description == "1:11")
-        withKnownIssue("swift-yaml bug: reader (invalidInput) errors have no sourceLine, so description lacks the caret") {
-            #expect(error?.sourceLine == "test: 'テスト\u{12}'")
-        }
+        #expect(error?.sourceLine == "test: 'テスト\u{12}'")
     }
 
     // Yams: YamlErrorTests.testYamlErrorScanner
@@ -679,7 +675,9 @@ struct YamsYamlErrorTests {
     @Test func yamlErrorDataCouldNotBeDecoded() {
         // Adapted: swift-yaml detects the encoding itself (UTF-16 input is valid), so bytes that are not valid in any
         // Unicode encoding are used instead.
-        let error = #expect(throws: YAMLError.self) { try YAMLDocument.parse(bytes: Array("emoji: ".utf8) + [0xC3, 0x28]) }
+        let error = #expect(throws: YAMLError.self) {
+            try YAMLDocument.parse(bytes: Array("emoji: ".utf8) + [0xC3, 0x28])
+        }
         #expect(error?.kind == .invalidInput)
     }
 

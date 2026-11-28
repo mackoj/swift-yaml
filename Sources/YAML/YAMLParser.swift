@@ -57,7 +57,7 @@ public struct YAMLParser: ~Copyable, Sendable {
         do throws(YAMLError) {
             try Input.validate(bytes.span)
         } catch {
-            failure = error
+            failure = error.withSourceLine(from: bytes, endIndex: bytes.count)
         }
         self.init(validatedUTF8: bytes, error: failure, limits: limits)
     }

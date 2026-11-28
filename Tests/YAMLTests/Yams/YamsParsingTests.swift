@@ -1283,7 +1283,8 @@ struct YamsStringTests {
 
     // Yams: StringTests.testLineNumberColumnAndContentsAtOffset
     @Test func lineNumberColumnAndContentsAtOffset() throws {
-        let document = try #require(try YAMLDocument.parse("- " + Self.string.split(separator: "\n").joined(separator: "\n- ")))
+        let document = try #require(
+            try YAMLDocument.parse("- " + Self.string.split(separator: "\n").joined(separator: "\n- ")))
         let items = try #require(document.root.sequence)
         try #require(items.count == 3)
         #expect(items.map(\.scalar) == ["LINE1_67あ", "LINE2_7890", "LINE3_8901"])
