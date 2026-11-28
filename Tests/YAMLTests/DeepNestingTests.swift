@@ -26,15 +26,20 @@ struct DeepNestingTests {
 
     @Test(arguments: inputs)
     func document(_ title: String, _ yaml: String) throws {
-        let parsed = try onSmallStack { () throws(YAMLError) in try YAMLDocument.parse(yaml) }
+        let parsed = try onSmallStack { try YAMLDocument.parse(yaml) }
         #expect(parsed != nil, "\(title)")
+    }
+
+    @Test(arguments: inputs)
+    func value(_ title: String, _ yaml: String) throws {
+        _ = try onSmallStack { try YAMLValue(parsing: yaml) }
     }
 }
 
 /// Runs `body` on a new thread with `size` bytes of stack and returns its result.
-func onSmallStack<T>(size: Int = 512 * 1024, _ body: @escaping () throws(YAMLError) -> T) throws(YAMLError) -> T {
-    var result: Result<T, YAMLError>?
-    let job = Job { result = Result { () throws(YAMLError) in try body() } }
+func onSmallStack<T>(size: Int = 512 * 1024, _ body: @escaping () throws -> T) throws -> T {
+    var result: Result<T, any Error>?
+    let job = Job { result = Result { try body() } }
     var attributes = pthread_attr_t()
     unsafe pthread_attr_init(&attributes)
     unsafe pthread_attr_setstacksize(&attributes, size)

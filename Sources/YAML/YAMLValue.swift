@@ -256,12 +256,177 @@ struct Constructor {
     /// The schema of the document, which decides how `!!int` scalars are read.
     var schema: YAMLSchema = .core
 
-    func value(_ node: YAMLNode) throws(YAMLError) -> YAMLValue {
-        switch node.content {
-        case .scalar(let text): try scalar(text, node)
-        case .sequence(let elements): try sequence(elements, node)
-        case .mapping(let pairs): try mapping(pairs, node)
+    /// The value of `root`.
+    ///
+    /// Collections still being constructed are kept on an explicit stack rather than the call stack, in the order a
+    /// recursive descent would visit them, so the nesting depth is never bounded by the size of the thread's stack.
+    func value(_ root: YAMLNode) throws(YAMLError) -> YAMLValue {
+        var stack: [Frame] = []
+        var step = Step.visit(root)
+        while true {
+            switch step {
+            case .visit(let node):
+                if case .scalar(let text) = node.content {
+                    step = .done(.value(try scalar(text, node)))
+                } else {
+                    stack.append(Frame(node))
+                    step = try resume(&stack, nil)
+                }
+            case .merge(let pairs):
+                stack.append(.mapping(MappingFrame(node: nil, pairs: pairs)))
+                step = try resume(&stack, nil)
+            case .done(let result):
+                guard !stack.isEmpty else {
+                    guard case .value(let value) = result else { preconditionFailure("the root is a node") }
+                    return value
+                }
+                step = try resume(&stack, result)
+            }
         }
+    }
+
+    /// Hands `child` (the result the top frame asked for, `nil` on its first turn) to the top frame and returns
+    /// what it needs next; pops the frame once it is complete.
+    private func resume(_ stack: inout [Frame], _ child: Built?) throws(YAMLError) -> Step {
+        var frame = stack.removeLast()
+        let step: Step
+        switch frame {
+        case .sequence(var sequence):
+            frame = .sequence(SequenceFrame(node: sequence.node, elements: []))
+            if case .value(let value)? = child { sequence.values.append(value) }
+            if sequence.values.count < sequence.elements.count {
+                step = .visit(sequence.elements[sequence.values.count])
+                frame = .sequence(sequence)
+            } else {
+                return .done(.value(try self.sequence(sequence.values, sequence.node)))
+            }
+        case .mapping(var mapping):
+            frame = .mapping(MappingFrame(node: nil, pairs: []))
+            switch try advance(&mapping, child) {
+            case .done(.entries(let entries)):
+                guard let node = mapping.node else { return .done(.entries(entries)) }
+                return .done(.value(try self.mapping(entries, node)))
+            case let next:
+                step = next
+                frame = .mapping(mapping)
+            }
+        }
+        stack.append(frame)
+        return step
+    }
+
+    /// Moves a mapping on by one key, value or merge source; `.done(.entries)` once every pair is in.
+    ///
+    /// The entries have the mapping's `<<` merge keys applied: merged keys come first, the mapping's own keys
+    /// override them, and among merged mappings the first one listed wins.
+    private func advance(_ mapping: inout MappingFrame, _ child: Built?) throws(YAMLError) -> Step {
+        switch child {
+        case .entries(let entries)?:
+            var result = mapping.merged ?? [:]
+            for (key, value) in entries where result[key] == nil { result[key] = value }
+            mapping.merged = result
+            mapping.sourceIndex += 1
+        case .value(let value)?:
+            if let key = mapping.key {
+                mapping.own[key] = value
+                mapping.key = nil
+                mapping.index += 1
+            } else if mapping.own[value] != nil {
+                let pair = mapping.pairs[mapping.index]
+                switch options.duplicateKeys {
+                case .error: throw error("found duplicate key '\(pair.key.scalar ?? "\(value)")'", pair.key)
+                case .keepFirst: mapping.index += 1
+                case .keepLast: mapping.key = value
+                }
+            } else {
+                mapping.key = value
+            }
+        case nil:
+            break
+        }
+        while true {
+            if let sources = mapping.sources {
+                if mapping.sourceIndex < sources.count {
+                    let source = sources[mapping.sourceIndex]
+                    guard case .mapping(let sourcePairs) = source.content else {
+                        throw error("expected a mapping or a sequence of mappings to merge", source)
+                    }
+                    return .merge(sourcePairs)
+                }
+                mapping.sources = nil
+                mapping.index += 1
+                continue
+            }
+            if mapping.key != nil { return .visit(mapping.pairs[mapping.index].value) }
+            guard mapping.index < mapping.pairs.count else {
+                guard var result = mapping.merged else { return .done(.entries(mapping.own)) }
+                for (key, value) in mapping.own { result[key] = value }
+                return .done(.entries(result))
+            }
+            let pair = mapping.pairs[mapping.index]
+            guard options.mergeKeys, pair.key.tag == .merge, pair.key.scalar != nil else { return .visit(pair.key) }
+            switch pair.value.content {
+            case .mapping: mapping.sources = [pair.value]
+            case .sequence(let elements): mapping.sources = elements
+            case .scalar: throw error("expected a mapping or a sequence of mappings to merge", pair.value)
+            }
+            mapping.sourceIndex = 0
+        }
+    }
+
+    /// What the walk does next: construct a node, collect the entries of a merge source, or hand a result up.
+    private enum Step {
+        case visit(YAMLNode)
+        case merge([YAMLNode.Pair])
+        case done(Built)
+    }
+
+    /// A constructed node's value, or a merge source's entries.
+    private enum Built {
+        case value(YAMLValue)
+        case entries(OrderedDictionary<YAMLValue, YAMLValue>)
+    }
+
+    /// A collection whose children are still being constructed.
+    private enum Frame {
+        case sequence(SequenceFrame)
+        case mapping(MappingFrame)
+
+        init(_ node: YAMLNode) {
+            switch node.content {
+            case .sequence(let elements): self = .sequence(SequenceFrame(node: node, elements: elements))
+            case .mapping(let pairs): self = .mapping(MappingFrame(node: node, pairs: pairs))
+            case .scalar: preconditionFailure("a scalar has no frame")
+            }
+        }
+    }
+
+    private struct SequenceFrame {
+        let node: YAMLNode
+        let elements: [YAMLNode]
+        var values: [YAMLValue] = []
+
+        init(node: YAMLNode, elements: [YAMLNode]) {
+            self.node = node
+            self.elements = elements
+            values.reserveCapacity(elements.count)
+        }
+    }
+
+    /// A mapping's construction state, as `entries(_:)` of a recursive descent would keep it in its locals.
+    private struct MappingFrame {
+        /// `nil` for a merge source, whose entries are wanted rather than its value.
+        let node: YAMLNode?
+        let pairs: [YAMLNode.Pair]
+        /// The pair being constructed.
+        var index = 0
+        var own = OrderedDictionary<YAMLValue, YAMLValue>()
+        var merged: OrderedDictionary<YAMLValue, YAMLValue>?
+        /// The key of the pair at `index` once constructed, while its value is.
+        var key: YAMLValue?
+        /// The mappings merged by the `<<` pair at `index`, while they are.
+        var sources: [YAMLNode]?
+        var sourceIndex = 0
     }
 
     private func error(_ message: String, _ node: YAMLNode) -> YAMLError {
@@ -307,10 +472,8 @@ struct Constructor {
         }
     }
 
-    private func sequence(_ elements: [YAMLNode], _ node: YAMLNode) throws(YAMLError) -> YAMLValue {
-        var values: [YAMLValue] = []
-        values.reserveCapacity(elements.count)
-        for element in elements { values.append(try value(element)) }
+    /// The value of the sequence `node`, whose elements are `values`.
+    private func sequence(_ values: [YAMLValue], _ node: YAMLNode) throws(YAMLError) -> YAMLValue {
         switch node.tag {
         case .seq: return .sequence(values)
         case .omap, .pairs:
@@ -324,8 +487,10 @@ struct Constructor {
         }
     }
 
-    private func mapping(_ pairs: [YAMLNode.Pair], _ node: YAMLNode) throws(YAMLError) -> YAMLValue {
-        let entries = try entries(pairs)
+    /// The value of the mapping `node`, whose entries, merge keys applied, are `entries`.
+    private func mapping(
+        _ entries: OrderedDictionary<YAMLValue, YAMLValue>, _ node: YAMLNode
+    ) throws(YAMLError) -> YAMLValue {
         switch node.tag {
         case .map: return .mapping(entries)
         case .set:
@@ -335,43 +500,5 @@ struct Constructor {
             throw error("a mapping cannot be tagged \(node.tag.shorthand)", node)
         default: return .tagged(node.tag, .mapping(entries))
         }
-    }
-
-    /// The entries of a mapping with its `<<` merge keys applied: merged keys come first, the mapping's own keys
-    /// override them, and among merged mappings the first one listed wins.
-    private func entries(_ pairs: [YAMLNode.Pair]) throws(YAMLError) -> OrderedDictionary<YAMLValue, YAMLValue> {
-        var own = OrderedDictionary<YAMLValue, YAMLValue>()
-        var merged: OrderedDictionary<YAMLValue, YAMLValue>?
-        for pair in pairs {
-            if options.mergeKeys, pair.key.tag == .merge, pair.key.scalar != nil {
-                var sources: [YAMLNode] = []
-                switch pair.value.content {
-                case .mapping: sources = [pair.value]
-                case .sequence(let elements): sources = elements
-                case .scalar: throw error("expected a mapping or a sequence of mappings to merge", pair.value)
-                }
-                for source in sources {
-                    guard case .mapping(let sourcePairs) = source.content else {
-                        throw error("expected a mapping or a sequence of mappings to merge", source)
-                    }
-                    var result = merged ?? [:]
-                    for (key, value) in try entries(sourcePairs) where result[key] == nil { result[key] = value }
-                    merged = result
-                }
-                continue
-            }
-            let key = try value(pair.key)
-            if own[key] != nil {
-                switch options.duplicateKeys {
-                case .error: throw error("found duplicate key '\(pair.key.scalar ?? "\(key)")'", pair.key)
-                case .keepFirst: continue
-                case .keepLast: break
-                }
-            }
-            own[key] = try value(pair.value)
-        }
-        guard var result = merged else { return own }
-        for (key, value) in own { result[key] = value }
-        return result
     }
 }
