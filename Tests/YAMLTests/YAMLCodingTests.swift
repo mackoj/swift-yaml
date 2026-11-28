@@ -1,0 +1,174 @@
+import Testing
+import YAML
+
+private struct Address: Codable, Equatable {
+    var street: String
+    var zip: Int?
+}
+
+private struct Person: Codable, Equatable {
+    enum Role: String, Codable { case admin, user }
+    var name: String
+    var age: Int
+    var height: Double
+    var active: Bool
+    var role: Role
+    var tags: [String]
+    var address: Address
+    var nickname: String?
+    var scores: [String: Int]
+}
+
+@Suite struct YAMLCodingTests {
+    let yaml = """
+        name: Ada
+        age: 36
+        height: 1.65
+        active: true
+        role: admin
+        tags: [math, "engines"]
+        address:
+          street: 1 Analytical Way
+        scores: {chess: 3}
+        """
+
+    @Test func decodesStructs() throws {
+        let person = try YAMLDecoder().decode(Person.self, from: yaml)
+        #expect(person.name == "Ada")
+        #expect(person.age == 36)
+        #expect(person.height == 1.65)
+        #expect(person.active)
+        #expect(person.role == .admin)
+        #expect(person.tags == ["math", "engines"])
+        #expect(person.address == Address(street: "1 Analytical Way", zip: nil))
+        #expect(person.nickname == nil)
+        #expect(person.scores == ["chess": 3])
+    }
+
+    @Test func roundTripsThroughEncoder() throws {
+        let person = try YAMLDecoder().decode(Person.self, from: yaml)
+        let text = try YAMLEncoder().encode(person)
+        #expect(try YAMLDecoder().decode(Person.self, from: text) == person)
+    }
+
+    @Test func encodesReadableYAML() throws {
+        let text = try YAMLEncoder().encode(Address(street: "Main", zip: 75001))
+        #expect(text == "street: Main\nzip: 75001\n")
+    }
+
+    @Test func sortKeysAppliesToEncodedValues() throws {
+        var options = YAMLEmitter.Options()
+        options.sortKeys = true
+        let text = try YAMLEncoder(options: options).encode(["b": 1, "a": 2])
+        #expect(text == "a: 2\nb: 1\n")
+    }
+
+    @Test func stringsThatLookLikeOtherTypesAreQuoted() throws {
+        let values = ["true", "null", "1.0", "yes", "~", ""]
+        let text = try YAMLEncoder().encode(values)
+        #expect(try YAMLDecoder().decode([String].self, from: text) == values)
+        #expect(try YAMLValue(parsing: text) == .sequence(values.map { .string($0) }))
+    }
+
+    @Test func decodesStringFromAnyScalar() throws {
+        #expect(try YAMLDecoder().decode([String].self, from: "[1, true, ~x]") == ["1", "true", "~x"])
+    }
+
+    @Test func mergeKeysApplyToKeyedContainers() throws {
+        let text = """
+            base: &base {street: Old, zip: 1}
+            home:
+              <<: *base
+              street: New
+            """
+        let decoded = try YAMLDecoder().decode([String: Address].self, from: text)
+        #expect(decoded["home"] == Address(street: "New", zip: 1))
+    }
+
+    @Test func typeMismatchesAreReported() {
+        #expect(throws: DecodingError.self) {
+            try YAMLDecoder().decode(Address.self, from: "street: x\nzip: nope")
+        }
+        #expect(throws: DecodingError.self) {
+            try YAMLDecoder().decode(Address.self, from: "zip: 1")
+        }
+        #expect(throws: (any Error).self) {
+            try YAMLDecoder().decode(Address.self, from: "street: [")
+        }
+    }
+
+    @Test func decodesYAMLValueAndNode() throws {
+        let value = try YAMLDecoder().decode(YAMLValue.self, from: "a: [1, 2.5, null]")
+        #expect(value == ["a": [1, 2.5, nil]])
+        let node = try YAMLDecoder().decode(YAMLNode.self, from: "a: 1")
+        #expect(node["a"]?.scalar == "1")
+    }
+
+    @Test func binaryRoundTrips() throws {
+        let bytes: [UInt8] = [0, 1, 2, 250, 255]
+        let decoded = try YAMLDecoder().decode([UInt8].self, from: "!!binary AAEC+v8=")
+        #expect(decoded == bytes)
+    }
+
+    @Test func yamlValueIsCodable() throws {
+        let value: YAMLValue = ["x": [1, "two", true, nil]]
+        let text = try YAMLEncoder().encode(value)
+        #expect(try YAMLDecoder().decode(YAMLValue.self, from: text) == value)
+    }
+}
+
+@Suite struct FragmentTests {
+    @Test func aliasFragmentsSearchTheStream() throws {
+        let documents = try YAMLDocument.parseAll(
+            """
+            %YAML 1.2
+            ---
+            one: &foo scalar
+            two: &bar
+              - some
+            ...
+            %YAML 1.2
+            ---
+            &document_2
+            one: &foo [a, sequence]
+            """)
+        #expect(try YAMLDocument.node(atFragment: "#*foo", in: documents).scalar == "scalar")
+        let second = try YAMLDocument.node(atFragment: "*document_2", in: documents)
+        #expect(second["one"]?[1]?.scalar == "sequence")
+        #expect(throws: YAMLError.self) { try YAMLDocument.node(atFragment: "#*missing", in: documents) }
+        #expect(throws: YAMLError.self) { try YAMLDocument.node(atFragment: "#/one", in: documents) }
+    }
+
+    @Test func jsonPointersTraverseAliasesAndMerges() throws {
+        let document = try #require(
+            try YAMLDocument.parse(
+                """
+                %YAML 1.1
+                ---
+                the-viceroys: &v
+                  title: The Viceroys
+                  author: {given_name: Federico}
+                book:
+                  <<: *v
+                  title: The Illusion
+                "a/b~c": [x, y]
+                0: number key
+                """))
+        #expect(try document.node(atFragment: "#/book/author/given_name").scalar == "Federico")
+        #expect(try document.node(atFragment: "#/book/title").scalar == "The Illusion")
+        #expect(throws: YAMLError.self) { try document.node(atFragment: "#/book/<<") }
+        #expect(try document.node(atFragment: "#/a~1b~0c/1").scalar == "y")
+        #expect(try document.node(atFragment: "#/a~1b~0c/0").scalar == "x")
+        #expect(try document.node(atFragment: "").mapping?.count == 4)
+        #expect(throws: YAMLError.self) { try document.node(atFragment: "#/0") }
+        #expect(throws: YAMLError.self) { try document.node(atFragment: "#/a~1b~0c/01") }
+        #expect(throws: YAMLError.self) { try document.node(atFragment: "#/book/title/x") }
+        #expect(throws: YAMLError.self) { try document.node(atFragment: "#nope") }
+    }
+
+    @Test func fragmentsArePercentDecoded() throws {
+        let document = try #require(try YAMLDocument.parse("caf\u{E9}: ok"))
+        #expect(try document.node(atFragment: "#/caf%C3%A9").scalar == "ok")
+        #expect(throws: YAMLError.self) { try document.node(atFragment: "#/%ZZ") }
+    }
+}
