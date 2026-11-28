@@ -155,15 +155,20 @@ public struct YAMLOptions: Hashable, Sendable {
     /// tools also honour).
     public var mergeKeys: Bool
     public var duplicateKeys: DuplicateKeys
+    /// Whether ``YAMLDecoder`` also reads an integer type from a float whose value is a whole number (`10.0`, `1e3`),
+    /// as `JSONDecoder` does. Off by default: a float stays a float, so a type that tries `Int` before `Double`
+    /// keeps `10.0` a `Double`, as with Yams. Turn it on for `Int` fields that files write as `3.0`.
+    public var lenientIntegers: Bool
 
     public init(
         schema: YAMLSchema? = nil, limits: YAMLLimits = .default, mergeKeys: Bool = true,
-        duplicateKeys: DuplicateKeys = .error
+        duplicateKeys: DuplicateKeys = .error, lenientIntegers: Bool = false
     ) {
         self.schema = schema
         self.limits = limits
         self.mergeKeys = mergeKeys
         self.duplicateKeys = duplicateKeys
+        self.lenientIntegers = lenientIntegers
     }
 
     public static let `default` = YAMLOptions()

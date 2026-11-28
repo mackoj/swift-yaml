@@ -207,7 +207,10 @@ extension NodeDecoder: SingleValueDecodingContainer {
         // Unsigned values above Int.max.
         if let value = T(text.filter { $0 != "_" && $0 != "+" }) { return value }
         // `1.0` and `1e3` are floats (`!!float`), not integers, even when integral: refusing them lets a type that
-        // tries `Int` before `Double` keep the fraction, as Yams does.
+        // tries `Int` before `Double` keep the fraction, as Yams does. `lenientIntegers` reads them as `JSONDecoder` does.
+        if context.options.lenientIntegers, let double = ScalarSyntax.double(bytes), let exact = T(exactly: double) {
+            return exact
+        }
         throw mismatch(type, "expected an integer")
     }
 

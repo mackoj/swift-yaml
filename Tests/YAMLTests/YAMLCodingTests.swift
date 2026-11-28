@@ -181,6 +181,17 @@ private struct Person: Codable, Equatable {
         #expect(try YAMLDecoder().decode(UInt64.self, from: "18446744073709551615") == .max)
         #expect(try YAMLDecoder().decode([Number].self, from: "[10.0, 10]") == [.double(10), .int(10)])
     }
+
+    @Test func anIntegralFloatIsAnIntegerWhenLenient() throws {
+        // Given the lenient option
+        let decoder = YAMLDecoder(options: YAMLOptions(lenientIntegers: true))
+
+        // Then a whole-number float decodes as an integer, and a fractional one still doesn't
+        #expect(try decoder.decode(Int.self, from: "10.0") == 10)
+        #expect(try decoder.decode(Int.self, from: "1e3") == 1000)
+        #expect(throws: DecodingError.self) { try decoder.decode(Int.self, from: "10.5") }
+        #expect(throws: DecodingError.self) { try decoder.decode(UInt8.self, from: "300.0") }
+    }
 }
 
 /// A value that, like many JSON-like types, tries `Int` before `Double`.
