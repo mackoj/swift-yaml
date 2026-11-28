@@ -21,7 +21,7 @@ Read `CONSTRAINTS.md` before writing code. Do not weaken it to make a change pas
 
 ## Build and test
 - `swift build` and `swift test`; one test with `swift test --filter <Suite>/<test>`. Pipe through `xcsift` (configured in `.xcsift.toml`) for compact errors.
-- CI (`.github/workflows/ci.yml`) runs macOS and Linux on Swift 6.4 and builds the `Consumer/` package as a smoke test.
+- CI (`.github/workflows/ci.yml`) runs macOS (the runner's Xcode 26) and Linux on Swift 6.2, 6.3 and 6.4 and builds the `Consumer/` package as a smoke test.
 - Format before handing back Swift changes: `swift-format format --in-place --parallel --recursive Sources Tests Package.swift Architecture Benchmarks Consumer` (config in `.swift-format`).
 - Architecture rules: `swift test --package-path Architecture` (macOS only) runs the mechanical part of `CODING_STANDARDS.md` and `CONSTRAINTS.md` as [swift-llm-check](https://github.com/mackoj/swift-llm-check) rules, listed in `docs/architecture-rules.md`. Fix the code, never add a baseline. A changed rule needs `LLM_CHECK_RECORD=1 swift test --package-path Architecture` to regenerate the document.
 - Benchmarks: `swift package --package-path Benchmarks benchmark` compares swift-yaml with Yams. A change made for speed states its before and after.

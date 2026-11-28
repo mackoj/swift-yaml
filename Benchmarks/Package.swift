@@ -1,4 +1,4 @@
-// swift-tools-version: 6.4
+// swift-tools-version: 6.2
 import PackageDescription
 
 // swift-yaml's benchmarks, on ordo-one/package-benchmark (https://www.swift.org/blog/benchmarks/), side by side with
