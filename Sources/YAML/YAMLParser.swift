@@ -62,13 +62,20 @@ public struct YAMLParser: ~Copyable, Sendable {
         self.init(validatedUTF8: bytes, error: failure, limits: limits)
     }
 
-    /// Parses bytes in any of the encodings YAML allows.
-    public init(bytes: [UInt8], limits: YAMLLimits = .default) {
+    /// Parses bytes in any of the encodings YAML allows: an array, a slice, or Foundation's `Data`.
+    public init(bytes: some Collection<UInt8>, limits: YAMLLimits = .default) {
         do throws(YAMLError) {
-            self.init(validatedUTF8: try Input.utf8(from: bytes), error: nil, limits: limits)
+            self.init(validatedUTF8: try Input.utf8(from: Array(bytes)), error: nil, limits: limits)
         } catch {
             self.init(validatedUTF8: [], error: error, limits: limits)
         }
+    }
+
+    /// Parses borrowed bytes (`array.span`, `data.span`, a memory-mapped file's) in any of the encodings YAML allows.
+    ///
+    /// The parser outlives the call, so it reads a copy: one pass over the bytes, the cost of a `memcpy`.
+    public init(bytes: Span<UInt8>, limits: YAMLLimits = .default) {
+        self.init(bytes: Input.copy(bytes), limits: limits)
     }
 
     private init(validatedUTF8: [UInt8], error: YAMLError?, limits: YAMLLimits) {

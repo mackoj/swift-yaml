@@ -51,8 +51,18 @@ public struct YAMLNode: Hashable, Sendable {
     }
 
     /// A scalar node, tagged `!!str` unless told otherwise.
+    ///
+    /// `YAMLNode("12")` is the string `"12"`: ``YAMLDecoder`` refuses to read it as a number. To build a plain scalar
+    /// typed the way the composer would type it, use ``init(plain:schema:)``.
     public init(_ scalar: String, tag: YAMLTag = .str, style: ScalarStyle = .plain) {
         self.init(.scalar(scalar), tag: tag, scalarStyle: style)
+    }
+
+    /// A plain scalar tagged as `schema` resolves its text (YAML 1.2 §10.3.2 for the core schema), as the composer tags
+    /// an untagged plain scalar it reads: `12` is `!!int`, `true` `!!bool`, `~` `!!null`, `web` `!!str`. Text the
+    /// schema rejects (only ``YAMLSchema/json`` rejects any) is `!!str`.
+    public init(plain scalar: String, schema: YAMLSchema = .core) {
+        self.init(.scalar(scalar), tag: schema.resolve(plain: scalar) ?? .str, scalarStyle: .plain)
     }
 
     /// A sequence node, tagged `!!seq` unless told otherwise.
@@ -76,6 +86,14 @@ public struct YAMLNode: Hashable, Sendable {
 }
 
 // MARK: - Accessors
+
+extension [YAMLNode.Pair] {
+    /// The value of the first entry whose key is the scalar `key`, as `node["name"]` finds it in a mapping node, for
+    /// code that holds the entries: `node.mapping?["name"]` reads as it did with Yams.
+    public subscript(key: String) -> YAMLNode? {
+        first { $0.key.scalar == key }?.value
+    }
+}
 
 extension YAMLNode {
     /// The text of a scalar node.

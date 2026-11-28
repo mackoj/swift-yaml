@@ -24,18 +24,26 @@ enum Input {
         }
     }
 
-    /// Validated UTF-8 for `bytes`, without a leading byte order mark.
-    static func utf8(from bytes: [UInt8]) throws(YAMLError) -> [UInt8] {
-        let span = bytes.span
-        let (encoding, bomLength) = detect(span)
+    /// The bytes of `span` in an array.
+    static func copy(_ span: Span<UInt8>) -> [UInt8] {
+        Array(capacity: span.count) { output in
+            for index in span.indices { output.append(span[index]) }
+        }
+    }
+
+    /// Validated UTF-8 for `bytes`, without a leading byte order mark. A UTF-8 byte order mark is dropped in place:
+    /// when the caller's array is not shared (bytes copied in from `Data`, a slice or a span), no second array is made.
+    static func utf8(from bytes: consuming [UInt8]) throws(YAMLError) -> [UInt8] {
+        let (encoding, bomLength) = detect(bytes.span)
         var utf8: [UInt8]
         switch encoding {
         case .utf8:
-            utf8 = bomLength == 0 ? bytes : Array(bytes[bomLength...])
+            utf8 = bytes
+            utf8.removeFirst(bomLength)
         case .utf16BE, .utf16LE:
-            utf8 = try transcodeUTF16(span, from: bomLength, bigEndian: encoding == .utf16BE)
+            utf8 = try transcodeUTF16(bytes.span, from: bomLength, bigEndian: encoding == .utf16BE)
         case .utf32BE, .utf32LE:
-            utf8 = try transcodeUTF32(span, from: bomLength, bigEndian: encoding == .utf32BE)
+            utf8 = try transcodeUTF32(bytes.span, from: bomLength, bigEndian: encoding == .utf32BE)
         }
         try validate(utf8.span)
         return utf8

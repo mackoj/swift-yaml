@@ -31,8 +31,14 @@ public struct YAMLDecoder: Sendable {
         return try decode(type, from: document)
     }
 
-    /// Decodes the only document of `bytes` (UTF-8, UTF-16 or UTF-32).
-    public func decode<T: Decodable>(_ type: T.Type = T.self, from bytes: [UInt8]) throws -> T {
+    /// Decodes the only document of `bytes` (UTF-8, UTF-16 or UTF-32; an array, a slice or `Data`).
+    public func decode<T: Decodable>(_ type: T.Type = T.self, from bytes: some Collection<UInt8>) throws -> T {
+        let document = try YAMLDocument.parse(bytes: bytes, options: options)
+        return try decode(type, from: document)
+    }
+
+    /// Decodes the only document of borrowed bytes (`array.span`, `data.span`).
+    public func decode<T: Decodable>(_ type: T.Type = T.self, from bytes: Span<UInt8>) throws -> T {
         let document = try YAMLDocument.parse(bytes: bytes, options: options)
         return try decode(type, from: document)
     }

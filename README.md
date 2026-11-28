@@ -36,6 +36,8 @@ targets: [
 ]
 ```
 
+Coming from Yams? [Migrating from Yams](docs/migrating-from-yams.md) maps its API to this one.
+
 ## Usage
 
 ### Values
@@ -97,6 +99,12 @@ try YAMLValue(document.root)["development"]       // ["adapter": "postgres", "ho
 
 A `YAMLNode` keeps what a value drops: tags, anchors, scalar and collection styles and source ranges. Aliases are
 resolved while composing; a recursive alias is an error. `YAMLDocument.parseAll` reads every document of a stream.
+A mapping's entries (`node.mapping`) are found by key too: `node.mapping?["development"]`. A node built in code with
+`YAMLNode("12")` is the string `"12"`; `YAMLNode(plain: "12")` is tagged as the schema resolves it (`!!int`), as if it
+had been parsed, so `YAMLDecoder` reads it as a number.
+
+Every entry point that takes bytes accepts any `Collection<UInt8>` (an array, a slice or Foundation's `Data`) and a
+borrowed `Span<UInt8>` (`array.span`, `data.span`).
 
 ### Fragments (RFC 9512)
 
