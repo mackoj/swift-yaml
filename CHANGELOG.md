@@ -15,6 +15,8 @@ First release: a complete YAML 1.2 implementation in pure Swift, with no Foundat
 - `YAMLValue`: an order-preserving, JSON-like value with merge keys, a duplicate-key policy, timestamps and binary.
 - `YAMLEmitter`: emits nodes and values with style analysis, so every scalar reads back identically.
 - `YAMLDecoder` / `YAMLEncoder`: a Codable bridge.
+- `YAMLOptions.lenientFlowIndentation`: reads flow lines indented no more than their block parent, as libyaml does
+  (off by default: YAML 1.2 makes them an error).
 - Every entry point that takes bytes accepts any `Collection<UInt8>` (an array, a slice, Foundation's `Data`) and a
   borrowed `Span<UInt8>`. A UTF-8 byte order mark is dropped in place, without a second copy of the input.
 - RFC 9512 fragment identifiers: `YAMLDocument.node(atFragment:)`.

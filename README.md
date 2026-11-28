@@ -150,7 +150,9 @@ try YAMLValue(parsing: "[yes, 0777, 1:30]", options: YAMLOptions(schema: .yaml11
 try YAMLValue(parsing: "%YAML 1.1\n---\n[yes, off]")                            // [true, false]
 ```
 
-`YAMLOptions` also sets `mergeKeys`, `duplicateKeys` (`.error`, `.keepFirst`, `.keepLast`) and `limits`.
+`YAMLOptions` also sets `mergeKeys`, `duplicateKeys` (`.error`, `.keepFirst`, `.keepLast`), `limits` and
+`lenientFlowIndentation`, which reads flow collections whose lines sit at their parent's indentation (a closing `]`
+under its key), as libyaml and Yams do; YAML 1.2 makes them an error.
 
 ### Errors and limits
 

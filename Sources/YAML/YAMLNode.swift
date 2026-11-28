@@ -155,15 +155,29 @@ public struct YAMLOptions: Hashable, Sendable {
     /// tools also honour).
     public var mergeKeys: Bool
     public var duplicateKeys: DuplicateKeys
+    /// Whether a line inside a flow collection may be indented no more than the block collection around it, as
+    /// libyaml (so Yams and PyYAML) accepts:
+    ///
+    /// ```yaml
+    /// matrix: [
+    ///   [1, 2],
+    /// ]
+    /// ```
+    ///
+    /// YAML 1.2 requires flow lines to be indented past their parent (§7.1, `s-flow-line-prefix`; yaml-test-suite
+    /// 9C9N), so the closing `]` above is an error by default. Turn this on to read files written for libyaml. The
+    /// brackets still decide where the collection ends, so nothing is read differently.
+    public var lenientFlowIndentation: Bool
 
     public init(
         schema: YAMLSchema? = nil, limits: YAMLLimits = .default, mergeKeys: Bool = true,
-        duplicateKeys: DuplicateKeys = .error
+        duplicateKeys: DuplicateKeys = .error, lenientFlowIndentation: Bool = false
     ) {
         self.schema = schema
         self.limits = limits
         self.mergeKeys = mergeKeys
         self.duplicateKeys = duplicateKeys
+        self.lenientFlowIndentation = lenientFlowIndentation
     }
 
     public static let `default` = YAMLOptions()

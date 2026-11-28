@@ -111,7 +111,11 @@ struct Scanner: ~Copyable {
         var afterTab: Bool
     }
 
-    init(utf8: [UInt8]) {
+    /// ``YAMLOptions/lenientFlowIndentation``: flow lines aren't checked against the block indentation.
+    let lenientFlowIndentation: Bool
+
+    init(utf8: [UInt8], lenientFlowIndentation: Bool = false) {
+        self.lenientFlowIndentation = lenientFlowIndentation
         endIndex = utf8.count
         var padded = utf8
         padded.append(contentsOf: repeatElement(0, count: Self.padding))
@@ -600,7 +604,9 @@ struct Scanner: ~Copyable {
                 while !Self.isBreakOrEnd(peek()) { advance() }
             }
             guard Self.isBreak(peek()) else {
-                if atLineStart && flowLevel > 0 && min(firstTabColumn, mark.column) <= indent && peek() != 0 {
+                if atLineStart && flowLevel > 0 && !lenientFlowIndentation && min(firstTabColumn, mark.column) <= indent
+                    && peek() != 0
+                {
                     throw error(nil, nil, "found a line of a flow collection with insufficient indentation")
                 }
                 return
@@ -1078,7 +1084,7 @@ struct Scanner: ~Copyable {
                 }
             }
             if flowLevel == 0 && mark.column < scalarIndent { break }
-            if flowLevel > 0 && leadingBlanks && mark.column <= indent && peek() != 0 {
+            if flowLevel > 0 && !lenientFlowIndentation && leadingBlanks && mark.column <= indent && peek() != 0 {
                 throw error(nil, nil, "found a line of a flow collection with insufficient indentation")
             }
         }
