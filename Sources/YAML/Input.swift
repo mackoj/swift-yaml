@@ -26,9 +26,11 @@ enum Input {
 
     /// The bytes of `span` in an array.
     static func copy(_ span: Span<UInt8>) -> [UInt8] {
-        Array(capacity: span.count) { output in
-            for index in span.indices { output.append(span[index]) }
-        }
+        // Not `Array(capacity:initializingWith:)`: Linux's standard library doesn't have it.
+        var output: [UInt8] = []
+        output.reserveCapacity(span.count)
+        for index in span.indices { output.append(span[index]) }
+        return output
     }
 
     /// Validated UTF-8 for `bytes`, without a leading byte order mark. A UTF-8 byte order mark is dropped in place:

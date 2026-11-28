@@ -111,7 +111,8 @@ func onSmallStack<T>(size: Int = 512 * 1024, _ body: @escaping () throws -> T) t
     #if canImport(Darwin)
     unsafe pthread_join(thread!, nil)
     #else
-    unsafe pthread_join(thread, nil)
+    // Glibc and Musl take `pthread_t` by value, so nothing here is unsafe.
+    pthread_join(thread, nil)
     #endif
     unsafe pthread_attr_destroy(&attributes)
     return try result!.get()
