@@ -90,7 +90,7 @@ extension YAMLValue: Hashable {
     }
 
     /// Whether the value is neither a collection nor tagged.
-    private var isScalar: Bool {
+    var isScalar: Bool {
         switch self {
         case .sequence, .mapping, .tagged: false
         default: true

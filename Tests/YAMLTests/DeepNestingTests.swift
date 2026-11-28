@@ -55,6 +55,24 @@ struct DeepNestingTests {
         }
         #expect(equal, "\(title)")
     }
+
+    @Test(arguments: inputs)
+    func emitNode(_ title: String, _ yaml: String) throws {
+        let roundTrips = try onSmallStack {
+            let root = try #require(try YAMLDocument.parse(yaml)).root
+            return try YAMLDocument.parse(YAMLEmitter().emit(root))?.root == root
+        }
+        #expect(roundTrips, "\(title)")
+    }
+
+    @Test(arguments: inputs)
+    func emitValue(_ title: String, _ yaml: String) throws {
+        let roundTrips = try onSmallStack {
+            let value = try YAMLValue(parsing: yaml)
+            return try YAMLValue(parsing: YAMLEmitter().emit(value)) == value
+        }
+        #expect(roundTrips, "\(title)")
+    }
 }
 
 /// Runs `body` on a new thread with `size` bytes of stack and returns its result.
