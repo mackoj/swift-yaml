@@ -155,15 +155,35 @@ public struct YAMLOptions: Hashable, Sendable {
     /// tools also honour).
     public var mergeKeys: Bool
     public var duplicateKeys: DuplicateKeys
+    /// Whether a line inside a flow collection may be indented no more than the block collection around it, as
+    /// libyaml (so Yams and PyYAML) accepts:
+    ///
+    /// ```yaml
+    /// matrix: [
+    ///   [1, 2],
+    /// ]
+    /// ```
+    ///
+    /// YAML 1.2 requires flow lines to be indented past their parent (§7.1, `s-flow-line-prefix`; yaml-test-suite
+    /// 9C9N), so the closing `]` above is an error by default. Turn this on to read files written for libyaml. The
+    /// brackets still decide where the collection ends, so nothing is read differently.
+    public var lenientFlowIndentation: Bool
+
+    /// Whether ``YAMLDecoder`` also reads an integer type from a float whose value is a whole number (`10.0`, `1e3`),
+    /// as `JSONDecoder` does. Off by default: a float stays a float, so a type that tries `Int` before `Double`
+    /// keeps `10.0` a `Double`, as with Yams. Turn it on for `Int` fields that files write as `3.0`.
+    public var lenientIntegers: Bool
 
     public init(
         schema: YAMLSchema? = nil, limits: YAMLLimits = .default, mergeKeys: Bool = true,
-        duplicateKeys: DuplicateKeys = .error
+        duplicateKeys: DuplicateKeys = .error, lenientFlowIndentation: Bool = false, lenientIntegers: Bool = false
     ) {
         self.schema = schema
         self.limits = limits
         self.mergeKeys = mergeKeys
         self.duplicateKeys = duplicateKeys
+        self.lenientFlowIndentation = lenientFlowIndentation
+        self.lenientIntegers = lenientIntegers
     }
 
     public static let `default` = YAMLOptions()

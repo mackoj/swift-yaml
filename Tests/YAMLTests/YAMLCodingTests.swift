@@ -171,4 +171,40 @@ private struct Person: Codable, Equatable {
         #expect(try document.node(atFragment: "#/caf%C3%A9").scalar == "ok")
         #expect(throws: YAMLError.self) { try document.node(atFragment: "#/%ZZ") }
     }
+
+    @Test func anIntegralFloatIsNotAnInteger() throws {
+        // Given floats whose value is a whole number
+        // Then they don't decode as integers, so a type that tries Int before Double keeps them floats
+        #expect(throws: DecodingError.self) { try YAMLDecoder().decode(Int.self, from: "10.0") }
+        #expect(throws: DecodingError.self) { try YAMLDecoder().decode(Int.self, from: "1e3") }
+        #expect(try YAMLDecoder().decode(Double.self, from: "10.0") == 10)
+        #expect(try YAMLDecoder().decode(UInt64.self, from: "18446744073709551615") == .max)
+        #expect(try YAMLDecoder().decode([Number].self, from: "[10.0, 10]") == [.double(10), .int(10)])
+    }
+
+    @Test func anIntegralFloatIsAnIntegerWhenLenient() throws {
+        // Given the lenient option
+        let decoder = YAMLDecoder(options: YAMLOptions(lenientIntegers: true))
+
+        // Then a whole-number float decodes as an integer, and a fractional one still doesn't
+        #expect(try decoder.decode(Int.self, from: "10.0") == 10)
+        #expect(try decoder.decode(Int.self, from: "1e3") == 1000)
+        #expect(throws: DecodingError.self) { try decoder.decode(Int.self, from: "10.5") }
+        #expect(throws: DecodingError.self) { try decoder.decode(UInt8.self, from: "300.0") }
+    }
+}
+
+/// A value that, like many JSON-like types, tries `Int` before `Double`.
+private enum Number: Decodable, Equatable {
+    case int(Int)
+    case double(Double)
+
+    init(from decoder: any Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        if let int = try? container.decode(Int.self) {
+            self = .int(int)
+        } else {
+            self = .double(try container.decode(Double.self))
+        }
+    }
 }
