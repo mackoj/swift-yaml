@@ -21,7 +21,7 @@ A complete YAML 1.2 implementation in pure Swift — no Foundation, no dependenc
 - An **emitter** that picks a style for every scalar so it reads back identically, and a **Codable** bridge
   (`YAMLDecoder` / `YAMLEncoder`) with merge keys and source locations in errors.
 - The Yams test suite, ported to swift-testing and this API, as the reference for what Yams users expect.
-- Swift 6.4: typed throws, a `~Copyable` parser, strict memory safety, everything `Sendable`. No platform-specific
+- Swift 6.2 or later: typed throws, a `~Copyable` parser, strict memory safety, everything `Sendable`. No platform-specific
   code: CI covers Linux and macOS; Apple platforms need OS 26. On Linux it links nothing but the standard library
   and libm.
 

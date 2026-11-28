@@ -1,4 +1,4 @@
-// swift-tools-version: 6.4
+// swift-tools-version: 6.2
 import PackageDescription
 
 // Builds swift-yaml as a client would: a separate package depending on it by path, importing only the public API.
