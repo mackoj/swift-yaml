@@ -159,7 +159,9 @@ extension YAMLDocument {
     ///
     /// - Throws: ``YAMLError`` if `yaml` is malformed or has more than one document.
     public static func parse(_ yaml: String, options: YAMLOptions = .default) throws(YAMLError) -> YAMLDocument? {
-        var composer = Composer(YAMLParser(yaml, limits: options.limits), options: options)
+        var composer = Composer(
+            YAMLParser(yaml, limits: options.limits, lenientFlowIndentation: options.lenientFlowIndentation),
+            options: options)
         return try composer.singleDocument()
     }
 
@@ -168,19 +170,25 @@ extension YAMLDocument {
     public static func parse(
         bytes: some Collection<UInt8>, options: YAMLOptions = .default
     ) throws(YAMLError) -> YAMLDocument? {
-        var composer = Composer(YAMLParser(bytes: bytes, limits: options.limits), options: options)
+        var composer = Composer(
+            YAMLParser(bytes: bytes, limits: options.limits, lenientFlowIndentation: options.lenientFlowIndentation),
+            options: options)
         return try composer.singleDocument()
     }
 
     /// Parses the only document of borrowed bytes (`array.span`, `data.span`); `nil` for a stream without documents.
     public static func parse(bytes: Span<UInt8>, options: YAMLOptions = .default) throws(YAMLError) -> YAMLDocument? {
-        var composer = Composer(YAMLParser(bytes: bytes, limits: options.limits), options: options)
+        var composer = Composer(
+            YAMLParser(bytes: bytes, limits: options.limits, lenientFlowIndentation: options.lenientFlowIndentation),
+            options: options)
         return try composer.singleDocument()
     }
 
     /// Parses every document of `yaml`.
     public static func parseAll(_ yaml: String, options: YAMLOptions = .default) throws(YAMLError) -> [YAMLDocument] {
-        var composer = Composer(YAMLParser(yaml, limits: options.limits), options: options)
+        var composer = Composer(
+            YAMLParser(yaml, limits: options.limits, lenientFlowIndentation: options.lenientFlowIndentation),
+            options: options)
         var documents: [YAMLDocument] = []
         while let document = try composer.nextDocument() { documents.append(document) }
         return documents
@@ -190,7 +198,9 @@ extension YAMLDocument {
     public static func parseAll(
         bytes: some Collection<UInt8>, options: YAMLOptions = .default
     ) throws(YAMLError) -> [YAMLDocument] {
-        var composer = Composer(YAMLParser(bytes: bytes, limits: options.limits), options: options)
+        var composer = Composer(
+            YAMLParser(bytes: bytes, limits: options.limits, lenientFlowIndentation: options.lenientFlowIndentation),
+            options: options)
         var documents: [YAMLDocument] = []
         while let document = try composer.nextDocument() { documents.append(document) }
         return documents
