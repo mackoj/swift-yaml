@@ -1,0 +1,14 @@
+.DS_Store
+/.build
+/Architecture/.build
+/.swiftpm
+/Packages
+xcuserdata/
+DerivedData/
+*.xcodeproj
+Package.resolved
+/Benchmarks/.build
+/Benchmarks/.swiftpm
+/Benchmarks/.benchmarkBaselines
+/Consumer/.build
+/Consumer/.swiftpm

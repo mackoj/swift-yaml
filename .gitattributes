@@ -1,0 +1,6 @@
+* text=auto eol=lf
+
+# Third-party fixtures are copied byte for byte (some upstream files use CRLF): never normalise them.
+Tests/*/Fixtures/** -text
+# Excluded from GitHub language stats.
+Tests/YAMLTests/Fixtures/** linguist-vendored

@@ -1,0 +1,19 @@
+/// Budgets that keep untrusted input from exhausting memory or time (RFC 9512 §4).
+///
+/// The defaults accept any realistic document while defeating "billion laughs" alias bombs and stack exhaustion.
+public struct YAMLLimits: Hashable, Sendable {
+    /// The deepest nesting of collections.
+    public var maxDepth: Int
+    /// How many nodes alias expansion may produce when building a ``YAMLValue`` (each alias costs the size of the
+    /// node it refers to).
+    public var maxAliasExpansion: Int
+
+    public init(maxDepth: Int = 512, maxAliasExpansion: Int = 1_000_000) {
+        self.maxDepth = maxDepth
+        self.maxAliasExpansion = maxAliasExpansion
+    }
+
+    public static let `default` = YAMLLimits()
+    /// No budget beyond what memory allows: for trusted input only.
+    public static let unlimited = YAMLLimits(maxDepth: .max, maxAliasExpansion: .max)
+}
