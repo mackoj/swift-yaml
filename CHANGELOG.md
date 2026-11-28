@@ -2,7 +2,8 @@
 
 ## 0.1.0
 
-First release: a complete YAML 1.2 implementation in pure Swift, with no Foundation and no dependencies.
+First release: a complete YAML 1.2 implementation in pure Swift, with no Foundation and no dependencies. It builds
+with Swift 6.2 or later (Xcode 26), on OS 26 for Apple platforms.
 
 - `YAMLParser`: a streaming event parser for YAML 1.2.2. It accepts UTF-8, UTF-16 and UTF-32 input and passes all
   402 yaml-test-suite cases.
