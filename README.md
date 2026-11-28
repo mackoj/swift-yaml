@@ -152,7 +152,10 @@ try YAMLValue(parsing: "[yes, 0777, 1:30]", options: YAMLOptions(schema: .yaml11
 try YAMLValue(parsing: "%YAML 1.1\n---\n[yes, off]")                            // [true, false]
 ```
 
-`YAMLOptions` also sets `mergeKeys`, `duplicateKeys` (`.error`, `.keepFirst`, `.keepLast`) and `limits`.
+`YAMLOptions` also sets `mergeKeys`, `duplicateKeys` (`.error`, `.keepFirst`, `.keepLast`) and `limits`, and two
+leniencies for files written for libyaml and Yams, both off by default: `lenientFlowIndentation` reads flow
+collections whose lines sit at their parent's indentation (a closing `]` under its key), which YAML 1.2 makes an
+error; `lenientIntegers` lets an integer type decode from a whole-number float (`10.0`), as `JSONDecoder` does.
 
 ### Errors and limits
 

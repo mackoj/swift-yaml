@@ -54,6 +54,11 @@ a trait.
 - **Duplicate keys.** `YAMLDocument.parse` keeps them (a node tree is a faithful picture of the text); `YAMLValue`
   and `YAMLDecoder` reject them (`YAMLOptions.duplicateKeys` chooses). Yams' `compose` threw. Check for duplicates
   yourself if you index nodes by key.
+- **Flow indentation.** libyaml accepts a flow collection whose lines sit at their parent's indentation (a closing
+  `]` under its key); YAML 1.2 doesn't. `YAMLOptions(lenientFlowIndentation: true)` reads such files as Yams did.
+- **Integers from floats.** An `Int` doesn't decode from `10.0` or `1e3` (as in Yams), so a type that tries `Int`
+  before `Double` keeps them floats. `YAMLOptions(lenientIntegers: true)` accepts whole-number floats, as
+  `JSONDecoder` does.
 - **Errors while decoding.** A syntax error is a `YAMLError`. A shape error, or a duplicate key found while decoding,
   is a `DecodingError` whose `codingPath` points at the offending node; look the path up in the node tree to place it.
 - **Byte order marks.** UTF-8, UTF-16 and UTF-32 input, with or without a BOM, is read as is; no need to strip a
