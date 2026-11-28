@@ -83,6 +83,18 @@ struct YAMLValueTests {
         #expect(try YAMLValue(parsing: "<<: {a: 1}", options: .init(mergeKeys: false)) == ["<<": ["a": 1]])
     }
 
+    @Test func equalityIgnoresMappingOrderAtEveryLevel() throws {
+        let lhs = try YAMLValue(parsing: "{? [1, {a: 1, b: 2}]: x, ? {k: v}: y, s: !t {c: 1, d: 2}}")
+        let rhs = try YAMLValue(parsing: "{s: !t {d: 2, c: 1}, ? {k: v}: y, ? [1, {b: 2, a: 1}]: x}")
+        #expect(lhs == rhs)
+        #expect(lhs.hashValue == rhs.hashValue)
+        #expect(try lhs != YAMLValue(parsing: "{? [1, {a: 1, b: 3}]: x, ? {k: v}: y, s: !t {c: 1, d: 2}}"))
+        #expect(try lhs != YAMLValue(parsing: "{? [1, {a: 1, b: 2}]: x, ? {k: v}: z, s: !t {c: 1, d: 2}}"))
+        #expect(try lhs != YAMLValue(parsing: "{? [1, {a: 1, b: 2}]: x, ? {k: v}: y, s: !u {c: 1, d: 2}}"))
+        #expect(try YAMLValue(parsing: "[1, [2]]") != YAMLValue(parsing: "[1, 2]"))
+        #expect(try YAMLValue(parsing: "{a: .nan}") == YAMLValue(parsing: "{a: .nan}"))
+    }
+
     @Test func nestedAndInvalidMergeKeys() throws {
         // A merge source's own merge keys apply, its tag is ignored, and a later key in the mapping overrides.
         let nested = "a: &a {x: 1}\nb: &b !thing {<<: *a, y: 2}\nc: {<<: *b, x: 3}"

@@ -17,6 +17,7 @@ struct DeepNestingTests {
     static let inputs: [(String, String)] = [
         ("flow sequences", String(repeating: "[", count: depth) + String(repeating: "]", count: depth)),
         ("flow mappings", String(repeating: "{a: ", count: depth) + "b" + String(repeating: "}", count: depth)),
+        ("mapping keys", String(repeating: "{? ", count: depth) + "a" + String(repeating: "}", count: depth)),
         (
             "block mappings",
             (0..<depth).map { String(repeating: " ", count: $0) + "a:\n" }.joined()
@@ -33,6 +34,26 @@ struct DeepNestingTests {
     @Test(arguments: inputs)
     func value(_ title: String, _ yaml: String) throws {
         _ = try onSmallStack { try YAMLValue(parsing: yaml) }
+    }
+
+    @Test(arguments: inputs)
+    func nodeEqualityAndHashing(_ title: String, _ yaml: String) throws {
+        let equal = try onSmallStack {
+            let lhs = try YAMLDocument.parse(yaml)?.root
+            let rhs = try YAMLDocument.parse(yaml)?.root
+            return lhs == rhs && lhs.hashValue == rhs.hashValue
+        }
+        #expect(equal, "\(title)")
+    }
+
+    @Test(arguments: inputs)
+    func valueEqualityAndHashing(_ title: String, _ yaml: String) throws {
+        let equal = try onSmallStack {
+            let lhs = try YAMLValue(parsing: yaml)
+            let rhs = try YAMLValue(parsing: yaml)
+            return lhs == rhs && lhs.hashValue == rhs.hashValue
+        }
+        #expect(equal, "\(title)")
     }
 }
 
