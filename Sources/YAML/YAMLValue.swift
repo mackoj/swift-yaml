@@ -207,6 +207,12 @@ extension YAMLValue {
         self = try Self.single(&composer)
     }
 
+    /// Parses the only document of borrowed bytes (`array.span`, `data.span`). A stream without documents is `.null`.
+    public init(parsing bytes: Span<UInt8>, options: YAMLOptions = .default) throws(YAMLError) {
+        var composer = Composer(YAMLParser(bytes: bytes, limits: options.limits), options: options)
+        self = try Self.single(&composer)
+    }
+
     /// Parses every document of `yaml`.
     public static func parseAll(_ yaml: String, options: YAMLOptions = .default) throws(YAMLError) -> [YAMLValue] {
         var composer = Composer(YAMLParser(yaml, limits: options.limits), options: options)
@@ -219,6 +225,11 @@ extension YAMLValue {
     ) throws(YAMLError) -> [YAMLValue] {
         var composer = Composer(YAMLParser(bytes: bytes, limits: options.limits), options: options)
         return try all(&composer)
+    }
+
+    /// Parses every document of borrowed bytes (`array.span`, `data.span`).
+    public static func parseAll(bytes: Span<UInt8>, options: YAMLOptions = .default) throws(YAMLError) -> [YAMLValue] {
+        try parseAll(bytes: Input.copy(bytes), options: options)
     }
 
     /// The value a node represents.

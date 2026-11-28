@@ -71,6 +71,13 @@ public struct YAMLParser: ~Copyable, Sendable {
         }
     }
 
+    /// Parses borrowed bytes (`array.span`, `data.span`, a memory-mapped file's) in any of the encodings YAML allows.
+    ///
+    /// The parser outlives the call, so it reads a copy: one pass over the bytes, the cost of a `memcpy`.
+    public init(bytes: Span<UInt8>, limits: YAMLLimits = .default) {
+        self.init(bytes: Input.copy(bytes), limits: limits)
+    }
+
     private init(validatedUTF8: [UInt8], error: YAMLError?, limits: YAMLLimits) {
         scanner = Scanner(utf8: validatedUTF8)
         pendingError = error

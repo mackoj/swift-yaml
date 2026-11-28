@@ -37,6 +37,12 @@ public struct YAMLDecoder: Sendable {
         return try decode(type, from: document)
     }
 
+    /// Decodes the only document of borrowed bytes (`array.span`, `data.span`).
+    public func decode<T: Decodable>(_ type: T.Type = T.self, from bytes: Span<UInt8>) throws -> T {
+        let document = try YAMLDocument.parse(bytes: bytes, options: options)
+        return try decode(type, from: document)
+    }
+
     /// Decodes a node, reading its untagged plain scalars with ``YAMLOptions/schema`` (or the core schema).
     public func decode<T: Decodable>(_ type: T.Type = T.self, from node: YAMLNode) throws -> T {
         try decode(type, from: YAMLDocument(root: node, schema: options.schema ?? .core))
