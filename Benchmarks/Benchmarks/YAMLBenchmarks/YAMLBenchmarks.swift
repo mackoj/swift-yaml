@@ -143,6 +143,19 @@ let benchmarks: @Sendable () -> Void = {
         }
         blackHole(mappings)
     }
+    // One mapping far past the linear-search limit, where lookups hash: 10,000 string keys.
+    let wideKeys = (0..<10_000).map { YAMLValue.string("key\($0)") }
+    Benchmark("Build a 10,000-key mapping") { _ in
+        var mapping = OrderedDictionary<YAMLValue, YAMLValue>()
+        for (index, key) in wideKeys.enumerated() { mapping[key] = .int(index) }
+        blackHole(mapping)
+    }
+    let wideMapping = OrderedDictionary(wideKeys.enumerated().map { ($0.element, YAMLValue.int($0.offset)) })
+    Benchmark("Look up every key of a 10,000-key mapping") { _ in
+        var total = 0
+        for key in wideKeys { total += wideMapping[key]?.intValue ?? 0 }
+        blackHole(total)
+    }
 
     // MARK: Codable
 

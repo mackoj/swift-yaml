@@ -1,3 +1,7 @@
+#if Collections
+public import OrderedCollections
+#endif
+
 /// A dictionary that remembers the order in which keys were inserted.
 ///
 /// YAML mappings are unordered (YAML 1.2 §3.2.1.1), but documents are written by people for whom key order carries
@@ -9,6 +13,53 @@ public struct OrderedDictionary<Key: Hashable, Value> {
     // specialized for its `Key` and `Value` instead of generic code that boxes them: this is what every `YAMLValue`
     // mapping is made of. The stored properties are therefore `@usableFromInline` rather than private.
 
+    #if Collections
+    // Experiment (CONSTRAINTS.md, E2): the entries live in swift-collections' `OrderedDictionary`, an `OrderedSet` of
+    // keys, hashed from the first entry, beside an array of values. The API, order-insensitive equality and Codable
+    // shape stay this type's.
+    @usableFromInline var storage: OrderedCollections.OrderedDictionary<Key, Value>
+
+    /// The keys, in insertion order.
+    @inlinable public var keys: [Key] { storage.keys.elements }
+    /// The values, in the order of ``keys``.
+    @inlinable public var values: [Value] { storage.values.elements }
+
+    @inlinable public init() { storage = [:] }
+
+    @inlinable public var count: Int { storage.count }
+    @inlinable public var isEmpty: Bool { storage.isEmpty }
+    @inlinable func position(of key: Key) -> Int? { storage.index(forKey: key) }
+
+    @inlinable public subscript(key: Key) -> Value? {
+        get { storage[key] }
+        set { storage[key] = newValue }
+    }
+
+    @inlinable @discardableResult
+    public mutating func removeValue(forKey key: Key) -> Value? { storage.removeValue(forKey: key) }
+
+    /// Reserves room for `count` entries, so adding up to that many does not grow the storage again.
+    mutating func reserveCapacity(_ count: Int) { storage.reserveCapacity(count) }
+
+    /// Calls `body` with the value for `key` in place, so a uniquely referenced value is not copied, or returns `nil`
+    /// when there is no such key.
+    mutating func modifyValue<R>(forKey key: Key, _ body: (inout Value) throws -> R) rethrows -> R? {
+        guard let position = position(of: key) else { return nil }
+        return try body(&storage.values[position])
+    }
+
+    /// The stored key equal to `key` and its value. (Swift `String` equality is canonical-equivalence
+    /// based; callers that need code-point equality compare the returned key.)
+    func entry(forKey key: Key) -> (key: Key, value: Value)? {
+        guard let position = position(of: key) else { return nil }
+        return (storage.keys[position], storage.values[position])
+    }
+
+    /// An unordered view of the contents.
+    @inlinable public var dictionary: [Key: Value] {
+        Dictionary(uniqueKeysWithValues: zip(storage.keys, storage.values))
+    }
+    #else
     /// The keys, in insertion order.
     @inlinable public var keys: [Key] { orderedKeys }
     /// The values, in the order of ``keys``.
@@ -26,13 +77,6 @@ public struct OrderedDictionary<Key: Hashable, Value> {
         orderedKeys = []
         orderedValues = []
         positions = [:]
-    }
-
-    /// Creates an ordered dictionary from a sequence of pairs. Later duplicates win
-    /// but keep the position of the first occurrence.
-    @inlinable public init<S: Sequence>(_ elements: S) where S.Element == (Key, Value) {
-        self.init()
-        for (key, value) in elements { self[key] = value }
     }
 
     @inlinable public var count: Int { orderedKeys.count }
@@ -76,8 +120,6 @@ public struct OrderedDictionary<Key: Hashable, Value> {
         return orderedValues.remove(at: position)
     }
 
-    @inlinable public func contains(key: Key) -> Bool { position(of: key) != nil }
-
     /// Reserves room for `count` entries, so adding up to that many does not grow the storage again.
     mutating func reserveCapacity(_ count: Int) {
         orderedKeys.reserveCapacity(count)
@@ -97,6 +139,19 @@ public struct OrderedDictionary<Key: Hashable, Value> {
         guard let position = position(of: key) else { return nil }
         return (orderedKeys[position], orderedValues[position])
     }
+
+    /// An unordered view of the contents.
+    @inlinable public var dictionary: [Key: Value] { Dictionary(uniqueKeysWithValues: zip(orderedKeys, orderedValues)) }
+    #endif
+
+    /// Creates an ordered dictionary from a sequence of pairs. Later duplicates win
+    /// but keep the position of the first occurrence.
+    @inlinable public init<S: Sequence>(_ elements: S) where S.Element == (Key, Value) {
+        self.init()
+        for (key, value) in elements { self[key] = value }
+    }
+
+    @inlinable public func contains(key: Key) -> Bool { position(of: key) != nil }
 
     @inlinable public func mapValues<T>(_ transform: (Value) throws -> T) rethrows -> OrderedDictionary<Key, T> {
         var result = OrderedDictionary<Key, T>()
@@ -120,8 +175,6 @@ public struct OrderedDictionary<Key: Hashable, Value> {
         return result
     }
 
-    /// An unordered view of the contents.
-    @inlinable public var dictionary: [Key: Value] { Dictionary(uniqueKeysWithValues: zip(orderedKeys, orderedValues)) }
 }
 
 extension OrderedDictionary: RandomAccessCollection {
@@ -129,10 +182,14 @@ extension OrderedDictionary: RandomAccessCollection {
     public typealias Index = Int
 
     @inlinable public var startIndex: Int { 0 }
-    @inlinable public var endIndex: Int { orderedKeys.count }
+    @inlinable public var endIndex: Int { count }
 
     @inlinable public subscript(position: Int) -> Element {
+        #if Collections
+        (storage.keys[position], storage.values[position])
+        #else
         (orderedKeys[position], orderedValues[position])
+        #endif
     }
 }
 

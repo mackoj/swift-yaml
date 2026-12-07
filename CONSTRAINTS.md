@@ -32,3 +32,4 @@ Linux is the platform most likely to break (no Objective-C Foundation, `libm` li
 
 | ID | Rule | Path | Reason | Owner | Expires |
 |----|------|------|--------|-------|---------|
+| E2 | Dependency budget | `Sources/YAML/OrderedDictionary.swift` | Experiment comparing swift-collections' `OrderedDictionary` with the library's own storage: the file imports `OrderedCollections` inside `#if Collections`. It builds only with the `Collections` trait, off by default, so without the trait SwiftPM neither fetches nor builds the dependency and the module imports nothing. `sources-import-nothing` checks the narrower rule. Not for merging as is. | mackoj | 2027-06-30 |

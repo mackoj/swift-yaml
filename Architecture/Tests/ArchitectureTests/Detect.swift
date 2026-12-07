@@ -3,10 +3,15 @@ import SwiftSyntax
 
 /// The detectors, separate from the codebase so `DetectorTests` can run them on snippets.
 enum Detect {
-    /// Every `import`, in `#if` blocks too: `Sources` imports nothing.
+    /// Every `import`, in `#if` blocks too: `Sources` imports nothing. The one exception (CONSTRAINTS.md, E2) is
+    /// ``collectionsStorage``, which imports ``collectionsStorageImports`` with the `Collections` trait and nothing else.
     static func imports(in scope: Scope) -> [Match<ImportDeclSyntax>] {
-        scope.imports
+        scope.excluding(collectionsStorage).imports
+            + scope.in(collectionsStorage).imports.filter { !collectionsStorageImports.contains($0.node.moduleName) }
     }
+
+    static let collectionsStorage = "/Sources/YAML/OrderedDictionary.swift"
+    static let collectionsStorageImports: Set<String> = ["OrderedCollections"]
 
     /// Free functions that write to standard output or read standard input.
     static let consoleFunctions: Set<String> = ["print", "debugPrint", "dump", "readLine"]
