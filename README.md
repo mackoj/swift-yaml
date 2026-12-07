@@ -1,6 +1,8 @@
 # swift-yaml
 
 [![CI](https://github.com/mackoj/swift-yaml/actions/workflows/ci.yml/badge.svg)](https://github.com/mackoj/swift-yaml/actions/workflows/ci.yml)
+[![Swift versions](https://img.shields.io/endpoint?url=https%3A%2F%2Fswiftpackageindex.com%2Fapi%2Fpackages%2Fmackoj%2Fswift-yaml%2Fbadge%3Ftype%3Dswift-versions)](https://swiftpackageindex.com/mackoj/swift-yaml)
+[![Platforms](https://img.shields.io/endpoint?url=https%3A%2F%2Fswiftpackageindex.com%2Fapi%2Fpackages%2Fmackoj%2Fswift-yaml%2Fbadge%3Ftype%3Dplatforms)](https://swiftpackageindex.com/mackoj/swift-yaml)
 
 **[Website](https://mackoj.github.io/swift-yaml/)** · **[API reference](https://swiftpackageindex.com/mackoj/swift-yaml/documentation/yaml)**
 
