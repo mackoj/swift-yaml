@@ -118,7 +118,9 @@ struct Composer: ~Copyable {
                     "aliases expand to more than \(options.limits.maxAliasExpansion) nodes",
                     at: event.range.start))
         }
-        return resolved
+        var node = resolved.node
+        node.aliasRange = event.range
+        return (node, resolved.size)
     }
 
     private mutating func scalar(

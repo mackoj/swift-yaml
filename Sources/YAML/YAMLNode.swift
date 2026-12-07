@@ -36,8 +36,17 @@ extension YAML {
         public var scalarStyle: YAML.ScalarStyle
         /// The presentation style of a sequence or mapping node.
         public var collectionStyle: YAML.CollectionStyle
-        /// Where the node was read from; `nil` for nodes built in code.
+        /// Where the node was read from; `nil` for nodes built in code. A node composed from an alias has the range of
+        /// the node its anchor names; ``aliasRange`` says where the alias itself is.
         public var range: YAML.SourceRange?
+        /// Where the `*name` this node was composed from is written, so an editor or a linter can point at the alias as
+        /// well as at what it names; `nil` for every node that is not an alias.
+        public var aliasRange: YAML.SourceRange? {
+            get { aliasBox?.range }
+            set { aliasBox = newValue.map(AliasBox.init) }
+        }
+        // Few nodes are aliases, so the range is boxed: every other node pays 8 bytes rather than a second range.
+        private var aliasBox: AliasBox?
 
         public init(
             _ content: Content, tag: YAML.Tag, anchor: String? = nil, scalarStyle: YAML.ScalarStyle = .plain,
@@ -239,4 +248,11 @@ extension YAML {
 
         public static let `default` = YAML.Options()
     }
+}
+
+/// The storage of ``YAML/Node/aliasRange``: immutable, so nodes that share it stay values.
+private final class AliasBox: Sendable {
+    let range: YAML.SourceRange
+
+    init(_ range: YAML.SourceRange) { self.range = range }
 }

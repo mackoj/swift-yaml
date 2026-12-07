@@ -49,8 +49,8 @@ a trait.
   `YAML.Options(schema: .yaml11)`, gets the old reading. When you write YAML, keep quoting the 1.1 keywords if older
   tools read your files.
 - **Aliases are copies.** `compose` in Yams and `YAML.Document.parse` here both resolve an alias to its anchored
-  node. Here the copy keeps the anchor's `range` (and `anchor`), so it starts *before* the alias. There is no `.alias`
-  case.
+  node. Here the copy keeps the anchor's `range` (and `anchor`), so it starts *before* the alias; its `aliasRange` is
+  where the `*name` is written. There is no `.alias` case.
 - **Duplicate keys.** `YAML.Document.parse` keeps them (a node tree is a faithful picture of the text); `YAML.Value`
   and `YAML.Decoder` reject them (`YAML.Options.duplicateKeys` chooses). Yams' `compose` threw: pass
   `YAML.Options(checkDuplicateKeysWhileComposing: true)` to get that back.
