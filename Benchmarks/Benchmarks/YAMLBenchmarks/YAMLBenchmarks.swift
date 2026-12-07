@@ -156,6 +156,10 @@ let benchmarks: @Sendable () -> Void = {
     Benchmark("Encode catalogue, large") { _ in
         blackHole(try YAML.YAMLEncoder().encode(catalogue))
     }
+    // The encoder alone, without the emitter.
+    Benchmark("Encode catalogue to nodes, large") { _ in
+        blackHole(try YAML.YAMLEncoder().encodeNode(catalogue))
+    }
     Benchmark("Yams: encode catalogue, large") { _ in
         blackHole(try Yams.YAMLEncoder().encode(catalogue))
     }

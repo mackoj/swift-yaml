@@ -12,6 +12,11 @@ Numbers are p50 on the 1.3 MB catalogue of `Benchmarks/`, before → after.
 - `YAMLDecoder` and `YAMLEncoder` build a coding path only when something reads it, usually an error: a container
   builds its own once and its entries share it. Decoding the catalogue, parsing included: 140.5 ms / 875k
   allocations → 129.0 ms / 785k.
+- `YAMLEncoder` builds its nodes in one arena: containers refer to their node by index, an entry or element that
+  encodes as a single node is stored in place, mappings and sequences start with room for 8 entries, and keyed and
+  unkeyed containers encode scalars directly. It used to allocate an object per value and copy a mapping's entries
+  each time it added one. Encoding the catalogue to nodes: 159.3 ms / 615k allocations → 41.7 ms / 205k; to text:
+  291.2 ms / 1.47M → 178.8 ms / 1.06M.
 
 ## 0.1.0
 
