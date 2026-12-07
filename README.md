@@ -29,7 +29,7 @@ A complete YAML 1.2 implementation in pure Swift — no Foundation, no dependenc
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/mackoj/swift-yaml.git", from: "1.0.0-rc.1"),
+    .package(url: "https://github.com/mackoj/swift-yaml.git", from: "1.0.0"),
 ],
 targets: [
     .target(name: "MyTool", dependencies: [.product(name: "YAML", package: "swift-yaml")]),
