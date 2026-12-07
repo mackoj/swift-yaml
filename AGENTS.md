@@ -14,7 +14,7 @@ Read `CONSTRAINTS.md` before writing code. Do not weaken it to make a change pas
 - **Smallest diff.** Every changed line traces to the request. Match the surrounding file's idioms.
 
 ## Layers
-`Input` (encoding detection, UTF-16/32 → UTF-8) → `Scanner` (tokens) → `YAMLParser` (events) → `Composer` (`YAMLNode` graph, anchors, aliases, tags) → `Constructor` in `YAMLValue.swift` (schema resolution, merge keys, duplicate keys) → `YAMLValue`. `YAMLEmitter` writes nodes or values back; `YAMLCoding.swift` bridges Codable over nodes; `Fragment.swift` evaluates RFC 9512 fragments.
+`Input` (encoding detection, UTF-16/32 → UTF-8) → `Scanner` (tokens) → `YAMLParser` (events) → `Composer` (`YAMLNode` graph, anchors, aliases, tags) → `Constructor` in `YAMLValue.swift` (schema resolution, merge keys, duplicate keys) → `YAMLValue`. `YAMLEmitter` writes nodes or values back; `YAMLCoding.swift` bridges Codable over nodes, and `TapeDecoding.swift` decodes text from a flat tape of events without composing nodes; `Fragment.swift` evaluates RFC 9512 fragments.
 
 ## Docs travel with code
 `README.md` is the user documentation and DocC comments are the API reference (Swift Package Index builds docs for `YAML`, see `.spi.yml`). In the same change as any API or behaviour change, update the doc comment of every public declaration you touch and every README section the change affects (`grep -n "<Symbol>" README.md`). Keep README snippets compiling: `Tests/YAMLTests/ReadmeTests.swift` mirrors them.

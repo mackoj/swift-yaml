@@ -29,25 +29,46 @@ public struct YAMLDecoder: Sendable {
 
     /// Decodes the only document of `yaml`; an empty stream decodes as a `null` scalar.
     public func decode<T: Decodable>(_ type: T.Type = T.self, from yaml: String) throws -> T {
+        if let tape = tape(for: type, YAMLParser(yaml, limits: options.limits, lenientFlowIndentation: lenient)) {
+            return try decode(type, from: tape)
+        }
         let document = try YAMLDocument.parse(yaml, options: options)
         return try decode(type, from: document)
     }
 
     /// Decodes the only document of `bytes` (UTF-8, UTF-16 or UTF-32; an array, a slice or `Data`).
     public func decode<T: Decodable>(_ type: T.Type = T.self, from bytes: some Collection<UInt8>) throws -> T {
+        if let tape = tape(for: type, YAMLParser(bytes: bytes, limits: options.limits, lenientFlowIndentation: lenient))
+        {
+            return try decode(type, from: tape)
+        }
         let document = try YAMLDocument.parse(bytes: bytes, options: options)
         return try decode(type, from: document)
     }
 
     /// Decodes the only document of borrowed bytes (`array.span`, `data.span`).
     public func decode<T: Decodable>(_ type: T.Type = T.self, from bytes: Span<UInt8>) throws -> T {
-        let document = try YAMLDocument.parse(bytes: bytes, options: options)
-        return try decode(type, from: document)
+        try decode(type, from: Input.copy(bytes))
     }
 
     /// Decodes a node, reading its untagged plain scalars with ``YAMLOptions/schema`` (or the core schema).
     public func decode<T: Decodable>(_ type: T.Type = T.self, from node: YAMLNode) throws -> T {
         try decode(type, from: YAMLDocument(root: node, schema: options.schema ?? .core))
+    }
+
+    private var lenient: Bool { options.lenientFlowIndentation }
+
+    /// The tape of the document `parser` reads, unless `type` needs the composed node anyway or the document has to be
+    /// composed (see ``DecodingTape``).
+    private func tape<T>(for type: T.Type, _ parser: consuming YAMLParser) -> DecodingTape? {
+        guard T.self != YAMLNode.self, T.self != YAMLValue.self else { return nil }
+        return DecodingTape(parser, options: options)
+    }
+
+    private func decode<T: Decodable>(_ type: T.Type, from tape: DecodingTape) throws -> T {
+        let context = DecodingContext(options: options, schema: tape.schema, userInfo: userInfo)
+        return try TapeDecoder(tape: tape, index: 0, path: LazyCodingPath(parent: [], last: .none), context: context)
+            .decodeValue(type)
     }
 
     private func decode<T: Decodable>(_ type: T.Type, from document: YAMLDocument?) throws -> T {

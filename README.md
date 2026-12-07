@@ -206,7 +206,8 @@ Yams' anchor and tag Codable strategies have no equivalent: work with `YAMLNode`
 ## Design
 
 `Input` (encoding detection) → `Scanner` (tokens, on UTF-8 bytes) → `YAMLParser` (events) → `Composer` (node graph)
-→ constructor (values). The emitter and the Codable bridge work on nodes. Composing, constructing, comparing, hashing
+→ constructor (values). The emitter and `YAMLEncoder` work on nodes; `YAMLDecoder` reads text from a flat array of
+the document's nodes instead, and composes only documents with aliases or merge keys. Composing, constructing, comparing, hashing
 and emitting walk nested collections with explicit stacks rather than recursion, so the nesting depth never depends on
 the size of the thread's stack; only your own `Codable` types recurse, through their `init(from:)` and
 `encode(to:)`. Parsing never crashes on hostile input and builds each `String` once.

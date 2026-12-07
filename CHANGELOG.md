@@ -28,6 +28,10 @@ Numbers are p50 on the 1.3 MB catalogue of `Benchmarks/`, before → after.
   single-quoted and block scalars over their bytes, analyses scalars without copying them into an array, and resolves
   a string against the schemas only when its first character could start another type. Same output, byte for byte.
   Emitting the catalogue: 143.8 ms / 880k allocations → 68.0 ms / 210k; encoding it to text: 178.8 ms → 99.2 ms.
+- `YAMLDecoder` decodes text and bytes from a flat array of the document's nodes rather than a composed `YAMLNode`
+  tree: no array per collection, and a mapping's keys are compared in place rather than copied into a dictionary
+  (one is built past 8 keys). A document with an alias, or a merge key, is still composed, and so is one that fails,
+  so values and errors are the same. Decoding the catalogue from text: 129.0 ms / 785k allocations → 93.3 ms / 541k.
 
 ## 0.1.0
 
