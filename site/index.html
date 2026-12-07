@@ -219,7 +219,7 @@ footer a { color: var(--muted); }
     <span class="kw">var</span> ports: [Int]
 }
 
-<span class="kw">let</span> service = <span class="kw">try</span> YAMLDecoder()
+<span class="kw">let</span> service = <span class="kw">try</span> YAML.Decoder()
     .decode(Service.<span class="kw">self</span>, from: text)</pre>
         </div>
       </div>
@@ -243,12 +243,12 @@ footer a { color: var(--muted); }
         <p class="intro">Configuration files come from users, pull requests and the network. swift-yaml treats every one of them as hostile: no C to overflow, no unbounded recursion, and every failure is a typed error with a line and column.</p>
         <ul class="points">
           <li><h3>Pure Swift, strict memory safety</h3><p>Built with Swift's strict memory safety checking and without a single C dependency. Yams wraps libyaml; swift-yaml has no C code to audit.</p></li>
-          <li><h3>Bounded nesting and alias expansion</h3><p><code>YAMLLimits</code> caps nesting at 512 levels and alias expansion at a million nodes, so a "billion laughs" document fails with <code>.limitExceeded</code>.</p></li>
+          <li><h3>Bounded nesting and alias expansion</h3><p><code>YAML.Limits</code> caps nesting at 512 levels and alias expansion at a million nodes, so a "billion laughs" document fails with <code>.limitExceeded</code>.</p></li>
           <li><h3>No recursion per level</h3><p>Composing, constructing, comparing, hashing and emitting walk nested collections with explicit stacks. Depth never depends on the size of the thread's stack.</p></li>
           <li><h3>Validated input</h3><p>UTF-8, UTF-16 and UTF-32 with or without a byte order mark. Overlong sequences, lone surrogates and control characters are rejected, as in libyaml's reader tests.</p></li>
         </ul>
         <div class="code-block error-sample">
-          <div class="pane-label"><span>YAMLError</span><span>typed throws</span></div>
+          <div class="pane-label"><span>YAML.Error</span><span>typed throws</span></div>
 <pre>2:1: error: scanner: found a line of a flow collection with insufficient indentation:
 b: 3
 <span class="caret">^</span></pre>
@@ -264,15 +264,15 @@ b: 3
         <h2>Built for Swift 6 strict concurrency.</h2>
         <p class="intro">Every public type is a <code>Sendable</code> value and parsing touches no shared state. Parse in task groups, actors or background queues without locks or <code>@unchecked</code> workarounds.</p>
         <ul class="points">
-          <li><h3>Sendable everywhere</h3><p><code>YAMLValue</code>, <code>YAMLNode</code>, <code>YAMLDocument</code>, options, errors, encoder and decoder: all value types that cross isolation boundaries freely.</p></li>
+          <li><h3>Sendable everywhere</h3><p><code>YAML.Value</code>, <code>YAML.Node</code>, <code>YAML.Document</code>, options, errors, encoder and decoder: all value types that cross isolation boundaries freely.</p></li>
           <li><h3>Safe on small stacks</h3><p>Swift concurrency and Dispatch threads have 512 KiB of stack. swift-yaml's tests parse, compare and emit 512-level documents on a thread of exactly that size.</p></li>
-          <li><h3>A <code>~Copyable</code> streaming parser</h3><p><code>YAMLParser</code> can't be copied by accident, so its state always has one owner while it hands out events.</p></li>
+          <li><h3>A <code>~Copyable</code> streaming parser</h3><p><code>YAML.Parser</code> can't be copied by accident, so its state always has one owner while it hands out events.</p></li>
           <li><h3>No global state</h3><p>No shared caches, no singletons and no C library state, so two documents never interfere.</p></li>
         </ul>
         <div class="code-block">
           <div class="pane-label"><span>Parse many files in parallel</span><span>Swift</span></div>
-<pre><span class="kw">let</span> values = <span class="kw">try await</span> withThrowingTaskGroup(of: YAMLValue.<span class="kw">self</span>) { group <span class="kw">in</span>
-    <span class="kw">for</span> text <span class="kw">in</span> texts { group.addTask { <span class="kw">try</span> YAMLValue(parsing: text) } }
+<pre><span class="kw">let</span> values = <span class="kw">try await</span> withThrowingTaskGroup(of: YAML.Value.<span class="kw">self</span>) { group <span class="kw">in</span>
+    <span class="kw">for</span> text <span class="kw">in</span> texts { group.addTask { <span class="kw">try</span> YAML.Value(parsing: text) } }
     <span class="kw">return try await</span> group.reduce(into: []) { $0.append($1) }
 }</pre>
         </div>
@@ -292,11 +292,11 @@ b: 3
               <tr><th>Task, large catalogue</th><th class="num">swift-yaml</th><th class="num">Yams</th><th class="num">Speed-up</th><th class="bar-cell" aria-hidden="true"></th></tr>
             </thead>
             <tbody>
-              <tr><td>Parse to a value<br><span style="color:var(--muted);font-size:0.85rem"><code>YAMLValue(parsing:)</code> / <code>Yams.load</code></span></td><td class="num">70.1 ms</td><td class="num">227.4 ms</td><td class="num"><span class="ratio">3.2× faster</span></td><td class="bar-cell"><div class="meter" role="img" aria-label="swift-yaml takes 31% of the slower time"><i style="width:31%"></i></div></td></tr>
-              <tr><td>Compose a node graph<br><span style="color:var(--muted);font-size:0.85rem"><code>YAMLDocument.parse</code> / <code>Yams.compose</code></span></td><td class="num">52.7 ms</td><td class="num">140.5 ms</td><td class="num"><span class="ratio">2.7× faster</span></td><td class="bar-cell"><div class="meter" role="img" aria-label="swift-yaml takes 38% of the slower time"><i style="width:38%"></i></div></td></tr>
-              <tr><td>Decode with Codable<br><span style="color:var(--muted);font-size:0.85rem"><code>YAMLDecoder</code> / Yams' <code>YAMLDecoder</code></span></td><td class="num">92.2 ms</td><td class="num">162.4 ms</td><td class="num"><span class="ratio">1.8× faster</span></td><td class="bar-cell"><div class="meter" role="img" aria-label="swift-yaml takes 57% of the slower time"><i style="width:57%"></i></div></td></tr>
-              <tr><td>Encode with Codable<br><span style="color:var(--muted);font-size:0.85rem"><code>YAMLEncoder</code> / Yams' <code>YAMLEncoder</code></span></td><td class="num">198.2 ms</td><td class="num">583.0 ms</td><td class="num"><span class="ratio">2.9× faster</span></td><td class="bar-cell"><div class="meter" role="img" aria-label="swift-yaml takes 34% of the slower time"><i style="width:34%"></i></div></td></tr>
-              <tr><td>Emit YAML text<br><span style="color:var(--muted);font-size:0.85rem">value via <code>YAMLEmitter</code> / node via <code>Yams.serialize</code></span></td><td class="num">97.5 ms</td><td class="num">35.9 ms</td><td class="num"><span class="ratio">2.7× slower</span></td><td class="bar-cell"><div class="meter" role="img" aria-label="swift-yaml takes 100% of the slower time"><i style="width:100%"></i></div></td></tr>
+              <tr><td>Parse to a value<br><span style="color:var(--muted);font-size:0.85rem"><code>YAML.Value(parsing:)</code> / <code>Yams.load</code></span></td><td class="num">70.1 ms</td><td class="num">227.4 ms</td><td class="num"><span class="ratio">3.2× faster</span></td><td class="bar-cell"><div class="meter" role="img" aria-label="swift-yaml takes 31% of the slower time"><i style="width:31%"></i></div></td></tr>
+              <tr><td>Compose a node graph<br><span style="color:var(--muted);font-size:0.85rem"><code>YAML.Document.parse</code> / <code>Yams.compose</code></span></td><td class="num">52.7 ms</td><td class="num">140.5 ms</td><td class="num"><span class="ratio">2.7× faster</span></td><td class="bar-cell"><div class="meter" role="img" aria-label="swift-yaml takes 38% of the slower time"><i style="width:38%"></i></div></td></tr>
+              <tr><td>Decode with Codable<br><span style="color:var(--muted);font-size:0.85rem"><code>YAML.Decoder</code> / Yams' <code>YAMLDecoder</code></span></td><td class="num">92.2 ms</td><td class="num">162.4 ms</td><td class="num"><span class="ratio">1.8× faster</span></td><td class="bar-cell"><div class="meter" role="img" aria-label="swift-yaml takes 57% of the slower time"><i style="width:57%"></i></div></td></tr>
+              <tr><td>Encode with Codable<br><span style="color:var(--muted);font-size:0.85rem"><code>YAML.Encoder</code> / Yams' <code>YAMLEncoder</code></span></td><td class="num">198.2 ms</td><td class="num">583.0 ms</td><td class="num"><span class="ratio">2.9× faster</span></td><td class="bar-cell"><div class="meter" role="img" aria-label="swift-yaml takes 34% of the slower time"><i style="width:34%"></i></div></td></tr>
+              <tr><td>Emit YAML text<br><span style="color:var(--muted);font-size:0.85rem">value via <code>YAML.Emitter</code> / node via <code>Yams.serialize</code></span></td><td class="num">97.5 ms</td><td class="num">35.9 ms</td><td class="num"><span class="ratio">2.7× slower</span></td><td class="bar-cell"><div class="meter" role="img" aria-label="swift-yaml takes 100% of the slower time"><i style="width:100%"></i></div></td></tr>
             </tbody>
           </table>
         </div>
@@ -312,14 +312,14 @@ b: 3
         <h2>A modern Swift API at every level.</h2>
         <p class="intro">Pick the level you need: a streaming event parser, a node graph with tags, anchors and source locations, an order-preserving value, or Codable.</p>
         <ul class="points">
-          <li><h3>Typed throws</h3><p>Every parsing call throws <code>YAMLError</code>, so <code>catch</code> blocks know the error type without casting.</p></li>
+          <li><h3>Typed throws</h3><p>Every parsing call throws <code>YAML.Error</code>, so <code>catch</code> blocks know the error type without casting.</p></li>
           <li><h3>Borrowed input</h3><p>Parse an array, a slice, <code>Data</code> or a borrowed <code>Span&lt;UInt8&gt;</code> without copying it first.</p></li>
-          <li><h3><code>YAMLValue</code></h3><p>Order-preserving, <code>Hashable</code>, <code>Codable</code> and expressible by literals. Its <code>description</code> is YAML.</p></li>
-          <li><h3>An emitter that round-trips</h3><p>Picks a style for every scalar so it reads back identically, and keeps the styles, tags and anchors of a <code>YAMLNode</code>.</p></li>
+          <li><h3><code>YAML.Value</code></h3><p>Order-preserving, <code>Hashable</code>, <code>Codable</code> and expressible by literals. Its <code>description</code> is YAML.</p></li>
+          <li><h3>An emitter that round-trips</h3><p>Picks a style for every scalar so it reads back identically, and keeps the styles, tags and anchors of a <code>YAML.Node</code>.</p></li>
         </ul>
         <div class="code-block">
           <div class="pane-label"><span>Values and literals</span><span>Swift</span></div>
-<pre><span class="kw">let</span> config = <span class="kw">try</span> YAMLValue(parsing: <span class="s">"name: web\nports: [80, 443]"</span>)
+<pre><span class="kw">let</span> config = <span class="kw">try</span> YAML.Value(parsing: <span class="s">"name: web\nports: [80, 443]"</span>)
 
 config[<span class="s">"name"</span>]?.stringValue      <span class="c">// "web"</span>
 config[<span class="s">"ports"</span>]?[1]?.intValue    <span class="c">// 443</span>
@@ -355,7 +355,7 @@ config == [<span class="s">"name"</span>: <span class="s">"web"</span>, <span cl
       <div class="code-block">
         <div class="copy-row"><button class="copy" type="button" id="copy-install" data-target="install-snippet">Copy</button></div>
 <pre id="install-snippet"><span class="k">dependencies</span>: [
-    .package(url: <span class="s">"https://github.com/mackoj/swift-yaml.git"</span>, from: <span class="s">"0.1.0"</span>),
+    .package(url: <span class="s">"https://github.com/mackoj/swift-yaml.git"</span>, from: <span class="s">"1.0.0-rc.1"</span>),
 ],
 <span class="k">targets</span>: [
     .target(name: <span class="s">"MyTool"</span>, dependencies: [

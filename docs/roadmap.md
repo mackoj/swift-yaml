@@ -1,6 +1,6 @@
 # Roadmap
 
-Ideas beyond 0.1.0, roughly by value. Each needs an issue before work starts.
+Ideas beyond 1.0, roughly by value. Each needs an issue before work starts.
 
 - **Comments**: keep comments on nodes and emit them back, for tools that edit configuration files.
 - **Streaming composer**: compose one document at a time from an `AsyncSequence` of bytes.
