@@ -89,6 +89,14 @@ struct Composer: ~Copyable {
                 throw annotate(YAML.Error(.composer, "expected a node", at: event.range.start))
             }
             guard current != nil else { return composed }
+            if options.checkDuplicateKeysWhileComposing, current!.isAwaitingKey,
+                !current!.keys.insert(composed.node).inserted
+            {
+                let name = composed.node.scalar.map { " '\($0)'" } ?? ""
+                throw annotate(
+                    YAML.Error(
+                        .composer, "found duplicate key\(name)", at: composed.node.range?.start ?? event.range.start))
+            }
             current!.add(composed.node, size: composed.size)
             event = try nextEvent()
         }
@@ -174,6 +182,8 @@ private struct OpenCollection {
     var pairs: [YAML.Node.Pair] = []
     /// The key of the pair whose value comes next.
     var key: YAML.Node?
+    /// The keys added so far, filled only when ``YAML/Options/checkDuplicateKeysWhileComposing`` is on.
+    var keys: Set<YAML.Node> = []
     /// The number of nodes the collection expands to so far, itself included.
     var size = 1
 

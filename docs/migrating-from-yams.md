@@ -52,8 +52,8 @@ a trait.
   node. Here the copy keeps the anchor's `range` (and `anchor`), so it starts *before* the alias. There is no `.alias`
   case.
 - **Duplicate keys.** `YAML.Document.parse` keeps them (a node tree is a faithful picture of the text); `YAML.Value`
-  and `YAML.Decoder` reject them (`YAML.Options.duplicateKeys` chooses). Yams' `compose` threw. Check for duplicates
-  yourself if you index nodes by key.
+  and `YAML.Decoder` reject them (`YAML.Options.duplicateKeys` chooses). Yams' `compose` threw: pass
+  `YAML.Options(checkDuplicateKeysWhileComposing: true)` to get that back.
 - **Flow indentation.** libyaml accepts a flow collection whose lines sit at their parent's indentation (a closing
   `]` under its key); YAML 1.2 doesn't. `YAML.Options(lenientFlowIndentation: true)` reads such files as Yams did.
 - **Integers from floats.** An `Int` doesn't decode from `10.0` or `1e3` (as in Yams), so a type that tries `Int`
