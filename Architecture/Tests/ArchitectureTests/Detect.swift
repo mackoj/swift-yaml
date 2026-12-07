@@ -36,7 +36,7 @@ enum Detect {
 
     /// Public types that cannot be `Hashable`: the coders' `userInfo` holds `any Sendable`, and the parser is a
     /// non-copyable cursor.
-    static let notHashable: Set<String> = ["YAMLDecoder", "YAMLEncoder", "YAMLParser"]
+    static let notHashable: Set<String> = ["YAML.Decoder", "YAML.Encoder", "YAML.Parser"]
 
     /// Public structs and enums not declared `Sendable`, or not `Hashable` unless listed in ``notHashable``. A
     /// conformance counts on the type or on an extension of it, where a generic type declares a conditional one.

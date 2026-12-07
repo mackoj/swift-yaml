@@ -4,7 +4,7 @@ import YAML
 /// The README's examples, so a changed snippet changes a test. Keep them in step with `README.md`.
 @Suite struct ReadmeTests {
     @Test func values() throws {
-        let config = try YAMLValue(
+        let config = try YAML.Value(
             parsing: """
                 name: web
                 replicas: 3
@@ -24,15 +24,15 @@ import YAML
             var ports: [Int]
         }
 
-        let service = try YAMLDecoder().decode(Service.self, from: "name: web\nreplicas: 3\nports: [80, 443]")
-        let text = try YAMLEncoder().encode(service)
+        let service = try YAML.Decoder().decode(Service.self, from: "name: web\nreplicas: 3\nports: [80, 443]")
+        let text = try YAML.Encoder().encode(service)
         #expect(text == "name: web\nreplicas: 3\nports:\n- 80\n- 443\n")
-        #expect(try YAMLDecoder().decode(Service.self, from: text) == service)
+        #expect(try YAML.Decoder().decode(Service.self, from: text) == service)
     }
 
     @Test func nodes() throws {
         let document = try #require(
-            try YAMLDocument.parse(
+            try YAML.Document.parse(
                 """
                 defaults: &defaults {adapter: postgres, host: localhost}
                 development:
@@ -42,21 +42,21 @@ import YAML
         let development = try #require(document.root["development"])
         #expect(development.range?.start.line == 3)
         #expect(document.root["defaults"]?.anchor == "defaults")
-        let value = try YAMLValue(document.root)
+        let value = try YAML.Value(document.root)
         #expect(value["development"] == ["adapter": "postgres", "host": "localhost", "database": "dev"])
     }
 
     @Test func fragments() throws {
-        let document = try #require(try YAMLDocument.parse("servers:\n  - &main {url: https://example.com}"))
+        let document = try #require(try YAML.Document.parse("servers:\n  - &main {url: https://example.com}"))
         #expect(try document.node(atFragment: "#/servers/0/url").scalar == "https://example.com")
         #expect(try document.node(atFragment: "#*main")["url"]?.scalar == "https://example.com")
     }
 
     @Test func emitting() {
-        var options = YAMLEmitter.Options()
+        var options = YAML.Emitter.Options()
         options.sortKeys = true
         options.explicitStart = true
-        let text = YAMLEmitter(options: options).emit(["b": [1, 2], "a": "yes", "c": "multi\nline"])
+        let text = YAML.Emitter(options: options).emit(["b": [1, 2], "a": "yes", "c": "multi\nline"])
         #expect(
             text == """
                 ---
@@ -72,7 +72,7 @@ import YAML
     }
 
     @Test func events() throws {
-        var parser = YAMLParser("key: [1, 2]")
+        var parser = YAML.Parser("key: [1, 2]")
         var scalars: [String] = []
         while let event = try parser.next() {
             if case .scalar(let text, _, _, _) = event.kind { scalars.append(text) }
@@ -81,17 +81,17 @@ import YAML
     }
 
     @Test func schemas() throws {
-        let yaml11 = YAMLOptions(schema: .yaml11)
-        #expect(try YAMLValue(parsing: "[yes, 0777, 1:30]", options: yaml11) == [true, 511, 90])
-        #expect(try YAMLValue(parsing: "%YAML 1.1\n---\n[yes, off]") == [true, false])
-        #expect(try YAMLValue(parsing: "[yes, 0o777, 0777]") == ["yes", 511, 777])
+        let yaml11 = YAML.Options(schema: .yaml11)
+        #expect(try YAML.Value(parsing: "[yes, 0777, 1:30]", options: yaml11) == [true, 511, 90])
+        #expect(try YAML.Value(parsing: "%YAML 1.1\n---\n[yes, off]") == [true, false])
+        #expect(try YAML.Value(parsing: "[yes, 0o777, 0777]") == ["yes", 511, 777])
     }
 
     @Test func errors() {
         #expect {
-            try YAMLValue(parsing: "a: [1, 2\nb: 3")
+            try YAML.Value(parsing: "a: [1, 2\nb: 3")
         } throws: { error in
-            let error = error as? YAMLError
+            let error = error as? YAML.Error
             return error?.kind == .scanner && error?.location?.line == 2
         }
     }
@@ -106,16 +106,16 @@ import YAML
             f: &f [*e, *e, *e, *e, *e, *e, *e, *e, *e, *e]
             """
         #expect {
-            try YAMLValue(parsing: laughs)
+            try YAML.Value(parsing: laughs)
         } throws: { error in
-            (error as? YAMLError)?.kind == .limitExceeded
+            (error as? YAML.Error)?.kind == .limitExceeded
         }
     }
 
     @Test func concurrency() async throws {
         let texts = ["a: 1", "b: 2", "c: 3"]
-        let values = try await withThrowingTaskGroup(of: YAMLValue.self) { group in
-            for text in texts { group.addTask { try YAMLValue(parsing: text) } }
+        let values = try await withThrowingTaskGroup(of: YAML.Value.self) { group in
+            for text in texts { group.addTask { try YAML.Value(parsing: text) } }
             return try await group.reduce(into: []) { $0.append($1) }
         }
         #expect(values.count == 3)

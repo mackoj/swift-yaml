@@ -2,7 +2,7 @@
 // TopLevelDecoderTests.swift, NodeDecoderTests.swift, DecodableWithConfigurationTests.swift and
 // ClassReferenceDecodingTests.swift, adapted to this library's API.
 //
-// Foundation types are replaced: `URL` by `String`, `Date` by `YAMLTimestamp`, `Data` by `[UInt8]` (`!!binary`).
+// Foundation types are replaced: `URL` by `String`, `Date` by `YAML.Timestamp`, `Data` by `[UInt8]` (`!!binary`).
 
 import Testing
 import YAML
@@ -70,7 +70,7 @@ import YAML
     // Yams: EncoderTests.testEncodingTopLevelStructuredSingleClass
     @Test func encodingTopLevelStructuredSingleClass() {
         roundTrip(
-            of: Mapping.testValue, options: YAMLEmitter.Options(sortKeys: true),
+            of: Mapping.testValue, options: YAML.Emitter.Options(sortKeys: true),
             expectedYAML: """
                 Apple: http://apple.com
                 localhost: http://127.0.0.1
@@ -109,19 +109,19 @@ import YAML
         roundTrip(of: EnhancedBool.fileNotFound, expectedYAML: "null\n")
     }
 
-    // MARK: Date Strategy Tests (Date -> YAMLTimestamp)
+    // MARK: Date Strategy Tests (Date -> YAML.Timestamp)
 
     // Yams: EncoderTests.testEncodingDate (`Date()` -> an arbitrary timestamp with a time zone and fraction)
     @Test func encodingDate() {
         roundTrip(
-            of: YAMLTimestamp(
+            of: YAML.Timestamp(
                 year: 2026, month: 11, day: 28, hour: 1, minute: 14, second: 24, nanosecond: 339_000_000,
                 utcOffset: 3600))
     }
 
     // Yams: EncoderTests.testEncodingDateMillisecondsSince1970
     @Test func encodingDateMillisecondsSince1970() {
-        let timestamp = YAMLTimestamp(year: 1970, month: 1, day: 1, minute: 16, second: 40, utcOffset: 0)
+        let timestamp = YAML.Timestamp(year: 1970, month: 1, day: 1, minute: 16, second: 40, utcOffset: 0)
         #expect(timestamp.timeIntervalSince1970 == 1000)
         // Yams writes a plain "1970-01-01T00:16:40Z" (implicit in YAML 1.1); timestamps are not implicit in the
         // YAML 1.2 core schema, so we keep the tag explicit.
@@ -131,7 +131,7 @@ import YAML
     // Yams: EncoderTests.testEncodingDateWithNanosecondGreaterThan999499977
     @Test func encodingDateWithNanosecondGreaterThan999499977() {
         roundTrip(
-            of: YAMLTimestamp(
+            of: YAML.Timestamp(
                 year: 2026, month: 11, day: 28, hour: 0, minute: 14, second: 24, nanosecond: 999_499_977,
                 utcOffset: 0))
     }
@@ -143,7 +143,7 @@ import YAML
     // decoding half applies: `!!binary` base64 decodes to the bytes.
     @Test func encodingBase64Data() throws {
         let bytes: [UInt8] = [0xDE, 0xAD, 0xBE, 0xEF]
-        #expect(try YAMLDecoder().decode([UInt8].self, from: "!!binary 3q2+7w==\n") == bytes)
+        #expect(try YAML.Decoder().decode([UInt8].self, from: "!!binary 3q2+7w==\n") == bytes)
         roundTrip(of: bytes)
     }
 
@@ -189,9 +189,10 @@ import YAML
             """
         let person = Person(name: "This name\nHas new lines", email: "test@test.test")
         roundTrip(
-            of: person, options: YAMLEmitter.Options(multilineScalarStyle: .literal), expectedYAML: expectedYamlLiteral)
+            of: person, options: YAML.Emitter.Options(multilineScalarStyle: .literal), expectedYAML: expectedYamlLiteral
+        )
         roundTrip(
-            of: person, options: YAMLEmitter.Options(multilineScalarStyle: .folded), expectedYAML: expectedYamlFolded)
+            of: person, options: YAML.Emitter.Options(multilineScalarStyle: .folded), expectedYAML: expectedYamlFolded)
     }
 
     // Yams: EncoderTests.testNumberInString
@@ -268,7 +269,7 @@ import YAML
     // Yams: EncoderTests.testDictionary
     @Test func dictionary() throws {
         // https://github.com/jpsim/Yams/issues/99
-        let decoded = try YAMLDecoder().decode([String: String].self, from: "'200': ok")
+        let decoded = try YAML.Decoder().decode([String: String].self, from: "'200': ok")
         #expect(decoded == ["200": "ok"])
     }
 
@@ -283,7 +284,7 @@ import YAML
             values:
             - hello
             """
-        #expect(throws: Never.self) { try YAMLDecoder().decode(Sample.self, from: validYaml) }
+        #expect(throws: Never.self) { try YAML.Decoder().decode(Sample.self, from: validYaml) }
 
         let invalidYamls = [
             // expecting scalar, but mapping instead
@@ -316,7 +317,7 @@ import YAML
         ]
         for invalidYaml in invalidYamls {
             do {
-                _ = try YAMLDecoder().decode(Sample.self, from: invalidYaml)
+                _ = try YAML.Decoder().decode(Sample.self, from: invalidYaml)
                 Issue.record("expected a type mismatch decoding \(invalidYaml)")
             } catch DecodingError.typeMismatch {
             } catch {
@@ -327,8 +328,8 @@ import YAML
 
     // Yams: EncoderTests.testDecodingConcreteTypeParameter
     @Test func decodingConcreteTypeParameter() throws {
-        let yaml = try YAMLEncoder().encode(Employee.testValue)
-        let decoded = try YAMLDecoder().decode(Employee.self as Person.Type, from: yaml)
+        let yaml = try YAML.Encoder().encode(Employee.testValue)
+        let decoded = try YAML.Decoder().decode(Employee.self as Person.Type, from: yaml)
         #expect(type(of: decoded) == Employee.self, "Expected Employee; got \(type(of: decoded))")
     }
 
@@ -349,7 +350,7 @@ import YAML
               <<: *anchor
             """
 
-        let decoded = try YAMLDecoder().decode(AnchorSample.self, from: yaml)
+        let decoded = try YAML.Decoder().decode(AnchorSample.self, from: yaml)
         #expect(decoded.host.here)
     }
 
@@ -369,7 +370,7 @@ import YAML
             let n4: String?
             let n5: String?
         }
-        let t = try YAMLDecoder().decode(Test.self, from: s)
+        let t = try YAML.Decoder().decode(Test.self, from: s)
         #expect(t.n1 == nil)
         #expect(t.n2 == nil)
         #expect(t.n3 == nil)
@@ -378,7 +379,7 @@ import YAML
     }
 
     // Yams: EncoderTests.testDecoderMark
-    // Yams exposes `decoder.mark`; here the location comes from decoding the `YAMLNode` itself (its `range`).
+    // Yams exposes `decoder.mark`; here the location comes from decoding the `YAML.Node` itself (its `range`).
     @Test func decoderMark() throws {
         let s = """
             map:
@@ -393,7 +394,7 @@ import YAML
             init(from decoder: any Decoder) throws {
                 let container = try decoder.singleValueContainer()
                 self.value = try container.decode(Value.self)
-                self.location = try container.decode(YAMLNode.self).range?.start.description ?? ""
+                self.location = try container.decode(YAML.Node.self).range?.start.description ?? ""
             }
         }
 
@@ -406,7 +407,7 @@ import YAML
             }
         }
 
-        let root = try YAMLDecoder().decode(Locatable<Root>.self, from: s)
+        let root = try YAML.Decoder().decode(Locatable<Root>.self, from: s)
 
         #expect(root.location == "1:1")
         #expect(root.value.map.location == "2:3")
@@ -424,7 +425,7 @@ import YAML
             var name: String
         }
 
-        let foo = try YAMLDecoder().decode(Foo.self, from: Array("name: Bird".utf8).span)
+        let foo = try YAML.Decoder().decode(Foo.self, from: Array("name: Bird".utf8).span)
         #expect(foo.name == "Bird")
     }
 
@@ -433,8 +434,8 @@ import YAML
         // Yams' input closes the flow mapping with `}` in column 1. libyaml accepts that, but YAML 1.2 requires flow
         // continuation lines to be indented past the parent block (yaml-test-suite 9C9N), so we reject it and the
         // `}` is indented here.
-        #expect(throws: YAMLError.self) {
-            try YAMLDecoder().decode(YAMLValue.self, from: "json: {\n  \"FFF\": \"\"\n}\n")
+        #expect(throws: YAML.Error.self) {
+            try YAML.Decoder().decode(YAML.Value.self, from: "json: {\n  \"FFF\": \"\"\n}\n")
         }
         let yaml = """
             AAA: ''
@@ -469,7 +470,7 @@ import YAML
             var array: [String?]
         }
 
-        let container = try YAMLDecoder().decode(Container.self, from: yaml)
+        let container = try YAML.Decoder().decode(Container.self, from: yaml)
 
         #expect(container.AAA == "")
         #expect(container.BBB == nil)
@@ -501,9 +502,9 @@ import YAML
             var age: Int
         }
 
-        let node = try #require(try YAMLDocument.parse(yaml)?.root)
+        let node = try #require(try YAML.Document.parse(yaml)?.root)
         let desiredNode = try #require(node["topLevel"]?["secondLevel"]?["desired"])
-        let desired = try YAMLDecoder().decode(Desired.self, from: desiredNode)
+        let desired = try YAML.Decoder().decode(Desired.self, from: desiredNode)
 
         #expect(desired.name == "My Name")
         #expect(desired.age == 123)
@@ -529,9 +530,9 @@ import YAML
             var doubleQuotedStringNotBool: BoolOrString
         }
 
-        let node = try #require(try YAMLDocument.parse(yaml)?.root)
+        let node = try #require(try YAML.Document.parse(yaml)?.root)
         let desiredNode = try #require(node["topLevel"])
-        let desired = try YAMLDecoder().decode(TopLevel.self, from: desiredNode)
+        let desired = try YAML.Decoder().decode(TopLevel.self, from: desiredNode)
 
         #expect(desired.unquotedBool == .bool(true))
         #expect(desired.explicitBool == .bool(true))
@@ -601,7 +602,7 @@ private enum BoolOrString: Equatable, Decodable {
               name: item1
             """
         let configuration = Container.DecodingConfiguration(nonDecodableObject: .init(property: "value"))
-        let decoder = YAMLDecoder(userInfo: [Container.configurationKey: configuration])
+        let decoder = YAML.Decoder(userInfo: [Container.configurationKey: configuration])
         let container = try decoder.decode(Container.self, from: Array(yaml.utf8).span)
 
         #expect(container.nonDecodableObject == configuration.nonDecodableObject)
@@ -625,7 +626,7 @@ private enum BoolOrString: Equatable, Decodable {
         let simpleStruct = SimpleWithAnchor(nested: .init(stringValue: "it's a value"), intValue: 52)
         let value = [simpleStruct, simpleStruct]
         roundTrip(of: value)
-        let decoded = try YAMLDecoder().decode(
+        let decoded = try YAML.Decoder().decode(
             [SimpleWithAnchor].self,
             from: """
                 - &simple
@@ -644,7 +645,7 @@ private enum BoolOrString: Equatable, Decodable {
             first: SimpleWithAnchor(nested: .init(stringValue: "it's a value"), intValue: 52),
             second: SimpleWithAnchor(nested: .init(stringValue: "it's a value"), intValue: 52))
         roundTrip(of: value)
-        let decoded = try YAMLDecoder().decode(
+        let decoded = try YAML.Decoder().decode(
             SimplePair<SimpleWithAnchor, SimpleWithAnchor>.self,
             from: """
                 first: &simple
@@ -662,7 +663,7 @@ private enum BoolOrString: Equatable, Decodable {
         let simpleStruct = SimpleWithoutAnchor(nested: .init(stringValue: "it's a value"), intValue: 52)
         let value = [simpleStruct, simpleStruct]
         roundTrip(of: value)
-        let decoded = try YAMLDecoder().decode(
+        let decoded = try YAML.Decoder().decode(
             [SimpleWithoutAnchor].self,
             from: """
                 - &2
@@ -681,7 +682,7 @@ private enum BoolOrString: Equatable, Decodable {
             first: SimpleWithAnchor(nested: .init(stringValue: "it's a value"), intValue: 52),
             second: SimpleWithoutAnchor(nested: .init(stringValue: "it's a value"), intValue: 52))
         roundTrip(of: value)
-        let decoded = try YAMLDecoder().decode(
+        let decoded = try YAML.Decoder().decode(
             SimplePair<SimpleWithAnchor, SimpleWithoutAnchor>.self,
             from: """
                 first: &simple
@@ -702,7 +703,7 @@ private enum BoolOrString: Equatable, Decodable {
             first: SimpleWithoutAnchor2(nested: .init(stringValue: "it's a value"), intValue: 52),
             second: SimpleWithoutAnchor(nested: .init(stringValue: "it's a value"), intValue: 52))
         roundTrip(of: value)
-        let decoded = try YAMLDecoder().decode(
+        let decoded = try YAML.Decoder().decode(
             SimplePair<SimpleWithoutAnchor2, SimpleWithoutAnchor>.self,
             from: """
                 first:
@@ -723,7 +724,7 @@ private enum BoolOrString: Equatable, Decodable {
             first: SimpleWithoutAnchor2(nested: .init(stringValue: "it's a value"), intValue: 52),
             second: SimpleWithoutAnchor(nested: .init(stringValue: "it's a value"), intValue: 52))
         roundTrip(of: value)
-        let decoded = try YAMLDecoder().decode(
+        let decoded = try YAML.Decoder().decode(
             SimplePair<SimpleWithoutAnchor2, SimpleWithoutAnchor>.self,
             from: """
                 first: &2
@@ -832,13 +833,13 @@ private final class SimpleWithoutAnchor2: SimpleProtocol {
 @discardableResult
 private func roundTrip<T: Codable & Equatable>(
     of value: T,
-    options: YAMLEmitter.Options = .default,
-    decoder: YAMLDecoder = YAMLDecoder(),
+    options: YAML.Emitter.Options = .default,
+    decoder: YAML.Decoder = YAML.Decoder(),
     expectedYAML: String? = nil,
     sourceLocation: Testing.SourceLocation = #_sourceLocation
 ) -> T? {
     do {
-        let produced = try YAMLEncoder(options: options).encode(value)
+        let produced = try YAML.Encoder(options: options).encode(value)
         if let expectedYAML {
             #expect("\n" + produced == "\n" + expectedYAML, sourceLocation: sourceLocation)
         }
@@ -855,7 +856,7 @@ private func expectDecode<T: Decodable & Equatable>(
     _ type: T.Type, from yaml: String, _ expected: T, sourceLocation: Testing.SourceLocation = #_sourceLocation
 ) {
     do {
-        let decoded = try YAMLDecoder().decode(T.self, from: yaml)
+        let decoded = try YAML.Decoder().decode(T.self, from: yaml)
         #expect(decoded == expected, "\(T.self) did not decode properly", sourceLocation: sourceLocation)
     } catch {
         Issue.record("Decoding \(T.self) failed with error: \(error)", sourceLocation: sourceLocation)
@@ -866,7 +867,7 @@ private func expectDecodeFails<T: Decodable>(
     _ type: T.Type, from yaml: String, sourceLocation: Testing.SourceLocation = #_sourceLocation
 ) {
     do {
-        _ = try YAMLDecoder().decode(T.self, from: yaml)
+        _ = try YAML.Decoder().decode(T.self, from: yaml)
         Issue.record("Decoding \(T.self) from \(yaml) did not fail as expected", sourceLocation: sourceLocation)
     } catch is DecodingError {
     } catch {

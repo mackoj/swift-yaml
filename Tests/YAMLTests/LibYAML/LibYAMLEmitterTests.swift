@@ -11,20 +11,20 @@ import YAML
 struct LibYAMLEmitterTests {
     static let cases = TestSuiteCase.all.filter { !$0.isError }
 
-    static let options: [(String, YAMLEmitter.Options)] = [
-        ("flow collections", YAMLEmitter.Options(collectionStyle: .flow)),
-        ("ASCII only", YAMLEmitter.Options(allowUnicode: false)),
-        ("explicit documents", YAMLEmitter.Options(explicitStart: true, explicitEnd: true)),
+    static let options: [(String, YAML.Emitter.Options)] = [
+        ("flow collections", YAML.Emitter.Options(collectionStyle: .flow)),
+        ("ASCII only", YAML.Emitter.Options(allowUnicode: false)),
+        ("explicit documents", YAML.Emitter.Options(explicitStart: true, explicitEnd: true)),
     ]
 
     @Test(arguments: options)
-    func nodes(_ title: String, _ options: YAMLEmitter.Options) throws {
+    func nodes(_ title: String, _ options: YAML.Emitter.Options) throws {
         for test in Self.cases {
-            let documents = try YAMLDocument.parseAll(bytes: test.input.span)
-            let yaml = try YAMLEmitter(options: options).emit(documents)
-            let reparsed: [YAMLDocument]
+            let documents = try YAML.Document.parseAll(bytes: test.input.span)
+            let yaml = try YAML.Emitter(options: options).emit(documents)
+            let reparsed: [YAML.Document]
             do {
-                reparsed = try YAMLDocument.parseAll(yaml)
+                reparsed = try YAML.Document.parseAll(yaml)
             } catch {
                 Issue.record("\(test): emitted invalid YAML (\(error)):\n\(yaml)")
                 continue
@@ -40,7 +40,7 @@ struct LibYAMLEmitterTests {
 }
 
 /// Whether every anchor in `node` and its descendants is ASCII.
-private func hasASCIIAnchors(_ node: YAMLNode) -> Bool {
+private func hasASCIIAnchors(_ node: YAML.Node) -> Bool {
     guard node.anchor?.unicodeScalars.allSatisfy(\.isASCII) ?? true else { return false }
     switch node.content {
     case .scalar: return true

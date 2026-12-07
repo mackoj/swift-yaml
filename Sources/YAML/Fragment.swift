@@ -2,32 +2,32 @@
 /// one starting with `/` is a JSON Pointer (RFC 6901) evaluated on the representation graph.
 ///
 /// ```swift
-/// let document = try YAMLDocument.parse("one: &foo scalar\ntwo: [a, b]")!
+/// let document = try YAML/Document.parse("one: &foo scalar\ntwo: [a, b]")!
 /// try document.node(atFragment: "#*foo").scalar        // "scalar"
 /// try document.node(atFragment: "#/two/1").scalar      // "b"
 /// ```
 ///
 /// Fragments are percent-decoded first, as URI fragments are. JSON Pointers traverse aliases (which composing has
 /// already resolved), only match string keys, and see `<<` merge keys applied, as the RFC's examples expect. Cyclic
-/// aliases, which the RFC's Figure 8 shows, cannot be composed into a ``YAMLNode`` and are rejected while parsing.
-extension YAMLDocument {
+/// aliases, which the RFC's Figure 8 shows, cannot be composed into a ``YAML/Node`` and are rejected while parsing.
+extension YAML.Document {
     /// The node `fragment` identifies.
     ///
     /// - Parameters:
     ///   - fragment: The fragment, with or without its leading `#`.
     ///   - mergeKeys: Whether JSON Pointers see `<<` merge keys applied.
-    /// - Throws: ``YAMLError`` with kind ``YAMLError/Kind/fragment`` if the fragment is malformed or identifies no
+    /// - Throws: ``YAML/Error`` with kind ``YAML/Error/Kind/fragment`` if the fragment is malformed or identifies no
     ///   node.
-    public func node(atFragment fragment: String, mergeKeys: Bool = true) throws(YAMLError) -> YAMLNode {
+    public func node(atFragment fragment: String, mergeKeys: Bool = true) throws(YAML.Error) -> YAML.Node {
         try Self.node(atFragment: fragment, in: [self], mergeKeys: mergeKeys)
     }
 
     /// The node `fragment` identifies in a stream: `*anchor` fragments search every document in order, JSON Pointers
     /// are only defined for single-document streams.
     public static func node(
-        atFragment fragment: String, in documents: [YAMLDocument], mergeKeys: Bool = true
+        atFragment fragment: String, in documents: [YAML.Document], mergeKeys: Bool = true
     )
-        throws(YAMLError) -> YAMLNode
+        throws(YAML.Error) -> YAML.Node
     {
         let decoded = try Fragment.percentDecode(fragment.hasPrefix("#") ? String(fragment.dropFirst()) : fragment)
         if decoded.hasPrefix("*") {
@@ -35,13 +35,13 @@ extension YAMLDocument {
             for document in documents {
                 if let node = Fragment.firstNode(withAnchor: anchor, in: document.root) { return node }
             }
-            throw YAMLError(.fragment, "no node has the anchor '\(anchor)'")
+            throw YAML.Error(.fragment, "no node has the anchor '\(anchor)'")
         }
         guard decoded.isEmpty || decoded.hasPrefix("/") else {
-            throw YAMLError(.fragment, "'\(fragment)' is neither an alias (*anchor) nor a JSON Pointer (/a/b)")
+            throw YAML.Error(.fragment, "'\(fragment)' is neither an alias (*anchor) nor a JSON Pointer (/a/b)")
         }
         guard documents.count == 1, let root = documents.first?.root else {
-            throw YAMLError(
+            throw YAML.Error(
                 .fragment, "JSON Pointer fragments are only defined for single-document streams")
         }
         var node = root
@@ -53,16 +53,16 @@ extension YAMLDocument {
             case .mapping(let pairs):
                 let entries = mergeKeys ? Fragment.merged(pairs) : pairs
                 guard let pair = entries.first(where: { $0.key.tag == .str && $0.key.scalar == name }) else {
-                    throw YAMLError(.fragment, "'\(path)' does not exist", at: node.range?.start)
+                    throw YAML.Error(.fragment, "'\(path)' does not exist", at: node.range?.start)
                 }
                 node = pair.value
             case .sequence(let elements):
                 guard let index = Fragment.arrayIndex(name), elements.indices.contains(index) else {
-                    throw YAMLError(.fragment, "'\(path)' is not an element of the sequence", at: node.range?.start)
+                    throw YAML.Error(.fragment, "'\(path)' is not an element of the sequence", at: node.range?.start)
                 }
                 node = elements[index]
             case .scalar:
-                throw YAMLError(.fragment, "'\(path)' goes past a scalar", at: node.range?.start)
+                throw YAML.Error(.fragment, "'\(path)' goes past a scalar", at: node.range?.start)
             }
         }
         return node
@@ -70,7 +70,7 @@ extension YAMLDocument {
 }
 
 enum Fragment {
-    static func percentDecode(_ text: String) throws(YAMLError) -> String {
+    static func percentDecode(_ text: String) throws(YAML.Error) -> String {
         guard text.contains("%") else { return text }
         var bytes: [UInt8] = []
         var iterator = text.utf8.makeIterator()
@@ -81,11 +81,11 @@ enum Fragment {
             }
             guard let high = iterator.next().flatMap(ScalarSyntax.hexValue),
                 let low = iterator.next().flatMap(ScalarSyntax.hexValue)
-            else { throw YAMLError(.fragment, "'\(text)' has an invalid percent-encoding") }
+            else { throw YAML.Error(.fragment, "'\(text)' has an invalid percent-encoding") }
             bytes.append(UInt8(high * 16 + low))
         }
         guard let decoded = String(validating: bytes, as: Unicode.UTF8.self) else {
-            throw YAMLError(.fragment, "'\(text)' does not percent-decode to UTF-8")
+            throw YAML.Error(.fragment, "'\(text)' does not percent-decode to UTF-8")
         }
         return decoded
     }
@@ -99,7 +99,7 @@ enum Fragment {
     }
 
     /// The first node in document order (keys before values) defined with `anchor`.
-    static func firstNode(withAnchor anchor: String, in node: YAMLNode) -> YAMLNode? {
+    static func firstNode(withAnchor anchor: String, in node: YAML.Node) -> YAML.Node? {
         if node.anchor == anchor { return node }
         switch node.content {
         case .scalar: return nil
@@ -118,10 +118,10 @@ enum Fragment {
 
     /// The pairs of a mapping with its `<<` merge keys applied (see ``Constructor``): merged pairs first, the
     /// mapping's own keys overriding them.
-    static func merged(_ pairs: [YAMLNode.Pair]) -> [YAMLNode.Pair] {
+    static func merged(_ pairs: [YAML.Node.Pair]) -> [YAML.Node.Pair] {
         guard pairs.contains(where: { $0.key.tag == .merge }) else { return pairs }
-        var result: [YAMLNode.Pair] = []
-        func add(_ pair: YAMLNode.Pair, override: Bool) {
+        var result: [YAML.Node.Pair] = []
+        func add(_ pair: YAML.Node.Pair, override: Bool) {
             if let index = result.firstIndex(where: { $0.key == pair.key }) {
                 if override { result[index].value = pair.value }
             } else {
@@ -129,7 +129,7 @@ enum Fragment {
             }
         }
         for pair in pairs where pair.key.tag == .merge {
-            let sources: [YAMLNode]
+            let sources: [YAML.Node]
             switch pair.value.content {
             case .mapping: sources = [pair.value]
             case .sequence(let elements): sources = elements

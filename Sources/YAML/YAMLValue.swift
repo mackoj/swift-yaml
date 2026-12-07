@@ -1,37 +1,39 @@
-/// Any YAML value: what a document means once its tags are applied, without the presentation details.
-///
-/// ```swift
-/// let config = try YAMLValue(parsing: """
-///     name: swift-yaml
-///     tags: [parser, emitter]
-///     """)
-/// config["name"]?.stringValue   // "swift-yaml"
-/// config["tags"]?[1]            // .string("emitter")
-/// ```
-///
-/// The standard types map to dedicated cases. Every other tag (a local `!thing`, `!!binary`, `!!timestamp`, `!!set`,
-/// `!!omap`, ...) is kept as ``tagged(_:_:)`` around the value of its node's kind, so nothing in the document is lost.
-///
-/// Mappings keep their keys in document order; equality ignores that order. Unlike `Double`, `.double(.nan)` equals
-/// itself, so that every value can be a mapping key and documents compare equal to themselves.
-public enum YAMLValue: Sendable {
-    case null
-    case bool(Bool)
-    case int(Int)
-    case double(Double)
-    case string(String)
-    case sequence([YAMLValue])
-    case mapping(Mapping)
-    indirect case tagged(YAMLTag, YAMLValue)
+extension YAML {
+    /// Any YAML value: what a document means once its tags are applied, without the presentation details.
+    ///
+    /// ```swift
+    /// let config = try YAML/Value(parsing: """
+    ///     name: swift-yaml
+    ///     tags: [parser, emitter]
+    ///     """)
+    /// config["name"]?.stringValue   // "swift-yaml"
+    /// config["tags"]?[1]            // .string("emitter")
+    /// ```
+    ///
+    /// The standard types map to dedicated cases. Every other tag (a local `!thing`, `!!binary`, `!!timestamp`, `!!set`,
+    /// `!!omap`, ...) is kept as ``tagged(_:_:)`` around the value of its node's kind, so nothing in the document is lost.
+    ///
+    /// Mappings keep their keys in document order; equality ignores that order. Unlike `Double`, `.double(.nan)` equals
+    /// itself, so that every value can be a mapping key and documents compare equal to themselves.
+    public enum Value: Sendable {
+        case null
+        case bool(Bool)
+        case int(Int)
+        case double(Double)
+        case string(String)
+        case sequence([YAML.Value])
+        case mapping(Mapping)
+        indirect case tagged(YAML.Tag, YAML.Value)
+    }
 }
 
 // MARK: - Equality
 
-extension YAMLValue: Hashable {
+extension YAML.Value: Hashable {
     // Both walk the values with an explicit stack rather than recursion, so no nesting depth can overflow the
     // stack; scalars, the common case for mapping keys, take a fast path that allocates nothing.
 
-    public static func == (lhs: YAMLValue, rhs: YAMLValue) -> Bool {
+    public static func == (lhs: YAML.Value, rhs: YAML.Value) -> Bool {
         if let equal = scalarsEqual(lhs, rhs) { return equal }
         var pending = [(lhs, rhs)]
         while let (lhs, rhs) = pending.popLast() {
@@ -62,10 +64,10 @@ extension YAMLValue: Hashable {
     /// `==` from inside this one, nesting a call per level of keys within keys, so it is matched by its ``digest``
     /// instead and compared through `pending`. Only colliding digests fall back to `==`.
     private static func matchEntries(
-        _ l: YAMLValue.Mapping, _ r: YAMLValue.Mapping,
-        into pending: inout [(YAMLValue, YAMLValue)]
+        _ l: YAML.Value.Mapping, _ r: YAML.Value.Mapping,
+        into pending: inout [(YAML.Value, YAML.Value)]
     ) -> Bool {
-        var collectionKeys: [Int: [(key: YAMLValue, value: YAMLValue)]]?
+        var collectionKeys: [Int: [(key: YAML.Value, value: YAML.Value)]]?
         for (key, value) in l {
             if key.isScalar {
                 guard let other = r[key] else { return false }
@@ -73,7 +75,7 @@ extension YAMLValue: Hashable {
                 continue
             }
             if collectionKeys == nil {
-                var keys: [Int: [(key: YAMLValue, value: YAMLValue)]] = [:]
+                var keys: [Int: [(key: YAML.Value, value: YAML.Value)]] = [:]
                 for (key, value) in r where !key.isScalar { keys[key.digest, default: []].append((key, value)) }
                 collectionKeys = keys
             }
@@ -98,7 +100,7 @@ extension YAMLValue: Hashable {
     }
 
     /// Whether two values are equal if neither is a collection or tagged; `nil` otherwise.
-    private static func scalarsEqual(_ lhs: YAMLValue, _ rhs: YAMLValue) -> Bool? {
+    private static func scalarsEqual(_ lhs: YAML.Value, _ rhs: YAML.Value) -> Bool? {
         switch (lhs, rhs) {
         case (.null, .null): true
         case (.bool(let l), .bool(let r)): l == r
@@ -141,9 +143,9 @@ extension YAMLValue: Hashable {
     /// ignores their order, as ``Mapping``'s hashing does.
     private var digest: Int {
         enum Work {
-            case visit(YAMLValue)
+            case visit(YAML.Value)
             /// Combines the digests of the value's children, the last ones on `digests`.
-            case combine(YAMLValue)
+            case combine(YAML.Value)
         }
         var work = [Work.visit(self)]
         var digests: [Int] = []
@@ -202,16 +204,16 @@ extension YAMLValue: Hashable {
 
 // MARK: - Accessors
 
-extension YAMLValue {
+extension YAML.Value {
     /// The value without its ``tagged(_:_:)`` wrappers.
-    public var untagged: YAMLValue {
+    public var untagged: YAML.Value {
         var value = self
         while case .tagged(_, let inner) = value { value = inner }
         return value
     }
 
     /// The tag of the value: the ``tagged(_:_:)`` tag, or the standard tag of its case.
-    public var tag: YAMLTag {
+    public var tag: YAML.Tag {
         switch self {
         case .null: .null
         case .bool: .bool
@@ -248,9 +250,9 @@ extension YAMLValue {
         }
     }
 
-    public var sequenceValue: [YAMLValue]? { if case .sequence(let v) = untagged { v } else { nil } }
+    public var sequenceValue: [YAML.Value]? { if case .sequence(let v) = untagged { v } else { nil } }
 
-    public var mappingValue: YAMLValue.Mapping? {
+    public var mappingValue: YAML.Value.Mapping? {
         if case .mapping(let v) = untagged { v } else { nil }
     }
 
@@ -261,33 +263,33 @@ extension YAMLValue {
     }
 
     /// The fields of a `!!timestamp` value.
-    public var timestampValue: YAMLTimestamp? {
+    public var timestampValue: YAML.Timestamp? {
         guard case .tagged(.timestamp, .string(let text)) = self else { return nil }
-        return YAMLTimestamp(text)
+        return YAML.Timestamp(text)
     }
 
     /// A `!!binary` value holding `bytes` in base64.
-    public static func binary(_ bytes: some Collection<UInt8>) -> YAMLValue {
+    public static func binary(_ bytes: some Collection<UInt8>) -> YAML.Value {
         .tagged(.binary, .string(Base64.encode(bytes)))
     }
 
     /// A `!!timestamp` value.
-    public static func timestamp(_ timestamp: YAMLTimestamp) -> YAMLValue {
+    public static func timestamp(_ timestamp: YAML.Timestamp) -> YAML.Value {
         .tagged(.timestamp, .string(timestamp.description))
     }
 
     /// Mapping lookup by string key. `nil` for non-mappings and missing keys.
-    public subscript(key: String) -> YAMLValue? {
+    public subscript(key: String) -> YAML.Value? {
         mappingValue?[.string(key)]
     }
 
     /// Mapping lookup by any key.
-    public subscript(key key: YAMLValue) -> YAMLValue? {
+    public subscript(key key: YAML.Value) -> YAML.Value? {
         mappingValue?[key]
     }
 
     /// Sequence element lookup. `nil` for non-sequences or out-of-range indices.
-    public subscript(index: Int) -> YAMLValue? {
+    public subscript(index: Int) -> YAML.Value? {
         guard let sequence = sequenceValue, sequence.indices.contains(index) else { return nil }
         return sequence[index]
     }
@@ -303,7 +305,7 @@ extension YAMLValue {
 
 // MARK: - Literals
 
-extension YAMLValue: ExpressibleByNilLiteral, ExpressibleByBooleanLiteral, ExpressibleByIntegerLiteral,
+extension YAML.Value: ExpressibleByNilLiteral, ExpressibleByBooleanLiteral, ExpressibleByIntegerLiteral,
     ExpressibleByFloatLiteral, ExpressibleByStringLiteral, ExpressibleByArrayLiteral, ExpressibleByDictionaryLiteral
 {
     public init(nilLiteral: ()) { self = .null }
@@ -311,86 +313,87 @@ extension YAMLValue: ExpressibleByNilLiteral, ExpressibleByBooleanLiteral, Expre
     public init(integerLiteral value: Int) { self = .int(value) }
     public init(floatLiteral value: Double) { self = .double(value) }
     public init(stringLiteral value: String) { self = .string(value) }
-    public init(arrayLiteral elements: YAMLValue...) { self = .sequence(elements) }
-    public init(dictionaryLiteral elements: (YAMLValue, YAMLValue)...) {
+    public init(arrayLiteral elements: YAML.Value...) { self = .sequence(elements) }
+    public init(dictionaryLiteral elements: (YAML.Value, YAML.Value)...) {
         self = .mapping(Mapping(elements))
     }
 }
 
 // MARK: - Parsing
 
-extension YAMLValue {
+extension YAML.Value {
     /// Parses the only document of `yaml`. A stream without documents (empty, or only comments) is `.null`.
     ///
-    /// - Throws: ``YAMLError`` if `yaml` is malformed, has more than one document, has duplicate keys or exceeds the
-    ///   ``YAMLLimits``.
-    public init(parsing yaml: String, options: YAMLOptions = .default) throws(YAMLError) {
+    /// - Throws: ``YAML/Error`` if `yaml` is malformed, has more than one document, has duplicate keys or exceeds the
+    ///   ``YAML/Limits``.
+    public init(parsing yaml: String, options: YAML.Options = .default) throws(YAML.Error) {
         var composer = Composer(
-            YAMLParser(yaml, options: options),
+            YAML.Parser(yaml, options: options),
             options: options)
         self = try Self.single(&composer)
     }
 
     /// Parses the only document of `bytes` (UTF-8, UTF-16 or UTF-32). A stream without documents is `.null`.
-    init(parsing bytes: [UInt8], options: YAMLOptions = .default) throws(YAMLError) {
+    init(parsing bytes: [UInt8], options: YAML.Options = .default) throws(YAML.Error) {
         var composer = Composer(
-            YAMLParser(bytes: bytes, options: options),
+            YAML.Parser(bytes: bytes, options: options),
             options: options)
         self = try Self.single(&composer)
     }
 
     /// Parses the only document of `bytes` in UTF-8, UTF-16 or UTF-32 (`array.span`, `data.span`). A stream without documents is `.null`.
-    public init(parsing bytes: Span<UInt8>, options: YAMLOptions = .default) throws(YAMLError) {
+    public init(parsing bytes: Span<UInt8>, options: YAML.Options = .default) throws(YAML.Error) {
         var composer = Composer(
-            YAMLParser(bytes: bytes, options: options),
+            YAML.Parser(bytes: bytes, options: options),
             options: options)
         self = try Self.single(&composer)
     }
 
     /// Parses every document of `yaml`.
-    public static func parseAll(_ yaml: String, options: YAMLOptions = .default) throws(YAMLError) -> [YAMLValue] {
+    public static func parseAll(_ yaml: String, options: YAML.Options = .default) throws(YAML.Error) -> [YAML.Value] {
         var composer = Composer(
-            YAMLParser(yaml, options: options),
+            YAML.Parser(yaml, options: options),
             options: options)
         return try all(&composer)
     }
 
     /// Parses every document of `bytes` (UTF-8, UTF-16 or UTF-32).
     static func parseAll(
-        bytes: [UInt8], options: YAMLOptions = .default
-    ) throws(YAMLError) -> [YAMLValue] {
+        bytes: [UInt8], options: YAML.Options = .default
+    ) throws(YAML.Error) -> [YAML.Value] {
         var composer = Composer(
-            YAMLParser(bytes: bytes, options: options),
+            YAML.Parser(bytes: bytes, options: options),
             options: options)
         return try all(&composer)
     }
 
     /// Parses every document of `bytes` in UTF-8, UTF-16 or UTF-32 (`array.span`, `data.span`).
-    public static func parseAll(bytes: Span<UInt8>, options: YAMLOptions = .default) throws(YAMLError) -> [YAMLValue] {
+    public static func parseAll(bytes: Span<UInt8>, options: YAML.Options = .default) throws(YAML.Error) -> [YAML.Value]
+    {
         try parseAll(bytes: Input.copy(bytes), options: options)
     }
 
     /// The value a node represents.
     ///
-    /// - Throws: ``YAMLError`` for a scalar that does not match its tag (`!!int abc`), a duplicate key or an invalid
+    /// - Throws: ``YAML/Error`` for a scalar that does not match its tag (`!!int abc`), a duplicate key or an invalid
     ///   merge.
-    public init(_ node: YAMLNode, options: YAMLOptions = .default) throws(YAMLError) {
+    public init(_ node: YAML.Node, options: YAML.Options = .default) throws(YAML.Error) {
         self = try Constructor(options: options, schema: options.schema ?? .core).value(node)
     }
 
-    private static func single(_ composer: inout Composer) throws(YAMLError) -> YAMLValue {
+    private static func single(_ composer: inout Composer) throws(YAML.Error) -> YAML.Value {
         guard let document = try composer.singleDocument() else { return .null }
-        do throws(YAMLError) {
+        do throws(YAML.Error) {
             return try Constructor(options: composer.options, schema: document.schema).value(document.root)
         } catch {
             throw composer.annotate(error)
         }
     }
 
-    private static func all(_ composer: inout Composer) throws(YAMLError) -> [YAMLValue] {
-        var values: [YAMLValue] = []
+    private static func all(_ composer: inout Composer) throws(YAML.Error) -> [YAML.Value] {
+        var values: [YAML.Value] = []
         while let document = try composer.nextDocument() {
-            do throws(YAMLError) {
+            do throws(YAML.Error) {
                 values.append(try Constructor(options: composer.options, schema: document.schema).value(document.root))
             } catch {
                 throw composer.annotate(error)
@@ -404,16 +407,16 @@ extension YAMLValue {
 
 /// Turns nodes into values according to their tags.
 struct Constructor {
-    let options: YAMLOptions
+    let options: YAML.Options
     /// The schema of the document, which decides how `!!int` scalars are read.
-    var schema: YAMLSchema = .core
+    var schema: YAML.Schema = .core
 
     /// The value of `root`.
     ///
     /// Collections still being constructed are kept on an explicit stack rather than the call stack, in the order a
     /// recursive descent would visit them, so the nesting depth is never bounded by the size of the thread's stack.
     /// Frames are updated in place and popped once complete, so their arrays are never copied.
-    func value(_ root: YAMLNode) throws(YAMLError) -> YAMLValue {
+    func value(_ root: YAML.Node) throws(YAML.Error) -> YAML.Value {
         // The innermost frame is kept apart from its ancestors so that advancing it, the common case, mutates a
         // local rather than an array element.
         var current: Frame?
@@ -459,7 +462,7 @@ struct Constructor {
     ///
     /// A mapping's entries have its `<<` merge keys applied: merged keys come first, the mapping's own keys override
     /// them, and among merged mappings the first one listed wins.
-    private func advance(_ frame: inout Frame, _ child: consuming Built?) throws(YAMLError) -> Step {
+    private func advance(_ frame: inout Frame, _ child: consuming Built?) throws(YAML.Error) -> Step {
         if frame.isSequence {
             if case .value(let value)? = consume child { frame.values.append(value) }
             while frame.values.count < frame.elements.count {
@@ -493,7 +496,7 @@ struct Constructor {
                 frame.index += 1
                 continue
             }
-            let next: YAMLNode
+            let next: YAML.Node
             if frame.key != nil {
                 next = frame.pairs[frame.index].value
             } else {
@@ -516,7 +519,7 @@ struct Constructor {
     }
 
     /// Takes the constructed key or value of the mapping pair at `frame.index`.
-    private func deliver(_ value: YAMLValue, to frame: inout Frame) throws(YAMLError) {
+    private func deliver(_ value: YAML.Value, to frame: inout Frame) throws(YAML.Error) {
         if let key = frame.key.take() {
             frame.own[key] = value
             frame.index += 1
@@ -533,7 +536,7 @@ struct Constructor {
     }
 
     /// The value of a complete frame, or its entries for a merge source.
-    private func finish(_ frame: consuming Frame) throws(YAMLError) -> Built {
+    private func finish(_ frame: consuming Frame) throws(YAML.Error) -> Built {
         guard let node = frame.node else { return .entries(frame.entries) }
         if frame.isSequence { return .value(try sequence(frame.values, node)) }
         return .value(try mapping(frame.entries, node))
@@ -541,37 +544,37 @@ struct Constructor {
 
     /// What the walk does next: construct a node, collect the entries of a merge source, or finish the top frame.
     private enum Step {
-        case visit(YAMLNode)
-        case merge([YAMLNode.Pair])
+        case visit(YAML.Node)
+        case merge([YAML.Node.Pair])
         case complete
     }
 
     /// A constructed node's value, or a merge source's entries.
     private enum Built {
-        case value(YAMLValue)
-        case entries(YAMLValue.Mapping)
+        case value(YAML.Value)
+        case entries(YAML.Value.Mapping)
     }
 
     /// A sequence or mapping whose children are still being constructed, with the state a recursive descent would
     /// keep in its locals.
     private struct Frame {
         /// `nil` for a merge source, whose entries are wanted rather than its value.
-        let node: YAMLNode?
+        let node: YAML.Node?
         let isSequence: Bool
-        let elements: [YAMLNode]
-        var values: [YAMLValue] = []
-        let pairs: [YAMLNode.Pair]
+        let elements: [YAML.Node]
+        var values: [YAML.Value] = []
+        let pairs: [YAML.Node.Pair]
         /// The pair being constructed.
         var index = 0
-        var own = YAMLValue.Mapping()
-        var merged: YAMLValue.Mapping?
+        var own = YAML.Value.Mapping()
+        var merged: YAML.Value.Mapping?
         /// The key of the pair at `index` once constructed, while its value is.
-        var key: YAMLValue?
+        var key: YAML.Value?
         /// The mappings merged by the `<<` pair at `index`, while they are.
-        var sources: [YAMLNode]?
+        var sources: [YAML.Node]?
         var sourceIndex = 0
 
-        init(node: YAMLNode, elements: [YAMLNode]) {
+        init(node: YAML.Node, elements: [YAML.Node]) {
             self.node = node
             isSequence = true
             self.elements = elements
@@ -579,7 +582,7 @@ struct Constructor {
             values.reserveCapacity(elements.count)
         }
 
-        init(node: YAMLNode?, pairs: [YAMLNode.Pair]) {
+        init(node: YAML.Node?, pairs: [YAML.Node.Pair]) {
             self.node = node
             isSequence = false
             elements = []
@@ -587,18 +590,18 @@ struct Constructor {
         }
 
         /// A complete mapping's entries, merged keys first.
-        var entries: YAMLValue.Mapping {
+        var entries: YAML.Value.Mapping {
             guard var result = merged else { return own }
             for (key, value) in own { result[key] = value }
             return result
         }
     }
 
-    private func error(_ message: String, _ node: YAMLNode) -> YAMLError {
-        YAMLError(.constructor, message, at: node.range?.start)
+    private func error(_ message: String, _ node: YAML.Node) -> YAML.Error {
+        YAML.Error(.constructor, message, at: node.range?.start)
     }
 
-    private func scalar(_ text: String, _ node: YAMLNode) throws(YAMLError) -> YAMLValue {
+    private func scalar(_ text: String, _ node: YAML.Node) throws(YAML.Error) -> YAML.Value {
         let bytes = Array(text.utf8)
         switch node.tag {
         case .str, .merge, .value:
@@ -625,7 +628,7 @@ struct Constructor {
             guard let value = ScalarSyntax.double(bytes) else { throw error("'\(text)' is not a valid !!float", node) }
             return .double(value)
         case .timestamp:
-            guard YAMLTimestamp(bytes) != nil else { throw error("'\(text)' is not a valid !!timestamp", node) }
+            guard YAML.Timestamp(bytes) != nil else { throw error("'\(text)' is not a valid !!timestamp", node) }
             return .tagged(.timestamp, .string(text))
         case .binary:
             guard Base64.decode(text) != nil else { throw error("'\(text)' is not valid !!binary base64", node) }
@@ -638,7 +641,7 @@ struct Constructor {
     }
 
     /// The value of the sequence `node`, whose elements are `values`.
-    private func sequence(_ values: [YAMLValue], _ node: YAMLNode) throws(YAMLError) -> YAMLValue {
+    private func sequence(_ values: [YAML.Value], _ node: YAML.Node) throws(YAML.Error) -> YAML.Value {
         switch node.tag {
         case .seq: return .sequence(values)
         case .omap, .pairs:
@@ -654,8 +657,8 @@ struct Constructor {
 
     /// The value of the mapping `node`, whose entries, merge keys applied, are `entries`.
     private func mapping(
-        _ entries: YAMLValue.Mapping, _ node: YAMLNode
-    ) throws(YAMLError) -> YAMLValue {
+        _ entries: YAML.Value.Mapping, _ node: YAML.Node
+    ) throws(YAML.Error) -> YAML.Value {
         switch node.tag {
         case .map: return .mapping(entries)
         case .set:

@@ -1,10 +1,10 @@
-/// A dictionary that remembers the order in which keys were inserted: the storage of ``YAMLValue/Mapping``, and of
+/// A dictionary that remembers the order in which keys were inserted: the storage of ``YAML/Value/Mapping``, and of
 /// the entries the Codable bridge keys by string.
 ///
 /// Equality and hashing are **order-insensitive**, matching YAML mapping semantics.
 @usableFromInline
 struct OrderedDictionary<Key: Hashable, Value> {
-    // Everything a lookup, an insertion or an iteration runs is `@inlinable`, so ``YAMLValue/Mapping``, which a caller
+    // Everything a lookup, an insertion or an iteration runs is `@inlinable`, so ``YAML/Value/Mapping``, which a caller
     // in another module uses, inlines into that caller. The stored properties are therefore `@usableFromInline`
     // rather than private.
 

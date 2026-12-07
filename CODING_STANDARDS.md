@@ -6,7 +6,7 @@ Read during review. Each rule is a judgement call; mechanical rules live in `CON
 
 - **Boring code.** The minimum that solves the stated problem: no options, parameters or variants nobody asked for, no protocol or abstraction with a single user. A plain `switch` over a token or event enum beats a pattern.
 - **Surgical diffs.** Every changed line traces to the request; adjacent code, comments and formatting stay as they were. Orphans the change creates are removed in the same change.
-- **Matches its surroundings.** New code follows the naming, comment density and idioms of the file it lands in (e.g. `Hashable, Sendable` on every public type, `YAMLValue.Mapping` for a value's entries, the internal `OrderedDictionary` for others).
+- **Matches its surroundings.** New code follows the naming, comment density and idioms of the file it lands in (e.g. `Hashable, Sendable` on every public type, `YAML.Value.Mapping` for a value's entries, the internal `OrderedDictionary` for others).
 
 ## Standard fidelity
 
@@ -18,9 +18,9 @@ Read during review. Each rule is a judgement call; mechanical rules live in `CON
 ## Compile-time safety
 
 - **Make misuse unrepresentable.** Text becomes typed tokens, events and nodes, not strings checked later. The parser is `~Copyable`: a cursor cannot be duplicated by accident.
-- **Failures are typed values.** Everything throws `YAMLError` (typed throws) with a `Kind`, a message and a source location; Codable entry points throw `DecodingError`/`EncodingError` as the protocols require. An optional return is for genuine absence (an empty stream), not to hide why something failed. Errors name the offending construct and line, never echo a whole document.
+- **Failures are typed values.** Everything throws `YAML.Error` (typed throws) with a `Kind`, a message and a source location; Codable entry points throw `DecodingError`/`EncodingError` as the protocols require. An optional return is for genuine absence (an empty stream), not to hide why something failed. Errors name the offending construct and line, never echo a whole document.
 - **Sendable value types.** Public types are `struct`/`enum`, `Sendable` and `Hashable`, so tests compare whole values. Shared mutable state, if it ever appears, lives in an `actor`; `@unchecked Sendable` needs a comment proving safety.
-- **Bounded on hostile input.** Nesting depth and alias expansion are checked against `YAMLLimits` and recursive aliases are rejected; no input may crash, hang or expand without bound (RFC 9512 §4).
+- **Bounded on hostile input.** Nesting depth and alias expansion are checked against `YAML.Limits` and recursive aliases are rejected; no input may crash, hang or expand without bound (RFC 9512 §4).
 - **Pure library.** Callers pass data in; the library performs no I/O, reads no clock or environment, and touches no singletons.
 - **Standard library only.** Anything Foundation would provide (number parsing and formatting, base64, dates, Unicode transcoding) is written against the standard library; platform differences go behind `#if os(…)`.
 

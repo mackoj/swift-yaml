@@ -17,9 +17,9 @@ A complete YAML 1.2 implementation in pure Swift — no Foundation, no dependenc
 - **Schemas**: failsafe, JSON and core (the YAML 1.2 default), plus YAML 1.1 (`yes`/`no`, `0777` octal,
   sexagesimal, timestamps, merge keys `<<`), selected automatically by a `%YAML 1.1` directive or on request.
 - Three levels of API: a streaming **event parser**, a **node graph** with tags, anchors, styles and source
-  locations, and `YAMLValue`, an order-preserving JSON-like **value**.
+  locations, and `YAML.Value`, an order-preserving JSON-like **value**.
 - An **emitter** that picks a style for every scalar so it reads back identically, and a **Codable** bridge
-  (`YAMLDecoder` / `YAMLEncoder`) with merge keys and source locations in errors.
+  (`YAML.Decoder` / `YAML.Encoder`) with merge keys and source locations in errors.
 - The Yams test suite, ported to swift-testing and this API, as the reference for what Yams users expect.
 - Swift 6.2 or later: typed throws, a `~Copyable` parser, strict memory safety, everything `Sendable`. No platform-specific
   code: CI covers Linux and macOS; Apple platforms need OS 26. On Linux it links nothing but the standard library
@@ -45,7 +45,7 @@ Coming from Yams? [Migrating from Yams](docs/migrating-from-yams.md) maps its AP
 ```swift
 import YAML
 
-let config = try YAMLValue(parsing: """
+let config = try YAML.Value(parsing: """
     name: web
     replicas: 3
     ports: [80, 443]
@@ -57,7 +57,7 @@ config["ports"]?[1]?.intValue   // 443
 config == ["name": "web", "replicas": 3, "ports": [80, 443], "debug": "no"]   // true
 ```
 
-`YAMLValue` is `null`, `bool`, `int`, `double`, `string`, `sequence`, `mapping` (a `YAMLValue.Mapping` that keeps
+`YAML.Value` is `null`, `bool`, `int`, `double`, `string`, `sequence`, `mapping` (a `YAML.Value.Mapping` that keeps
 the document's order) or `tagged` for anything else (`!!timestamp`, `!!binary`, `!custom`). It is
 `Hashable`, `Sendable`, `Codable` and expressible by literals; its `description` is YAML.
 
@@ -70,8 +70,8 @@ struct Service: Codable {
     var ports: [Int]
 }
 
-let service = try YAMLDecoder().decode(Service.self, from: "name: web\nreplicas: 3\nports: [80, 443]")
-let text = try YAMLEncoder().encode(service)
+let service = try YAML.Decoder().decode(Service.self, from: "name: web\nreplicas: 3\nports: [80, 443]")
+let text = try YAML.Encoder().encode(service)
 // name: web
 // replicas: 3
 // ports:
@@ -79,14 +79,14 @@ let text = try YAMLEncoder().encode(service)
 // - 443
 ```
 
-`YAMLValue`, `YAMLNode` and `YAMLTimestamp` properties decode as-is; `[UInt8]` also decodes from `!!binary`.
+`YAML.Value`, `YAML.Node` and `YAML.Timestamp` properties decode as-is; `[UInt8]` also decodes from `!!binary`.
 Strings that would read back as another type (`"true"`, `"1.0"`, `"yes"`) are quoted on encoding.
-A `nil` optional property is left out; `YAMLEncoder(nilEncoding: .null)` writes it as `null`.
+A `nil` optional property is left out; `YAML.Encoder(nilEncoding: .null)` writes it as `null`.
 
 ### Nodes, anchors and locations
 
 ```swift
-let document = try YAMLDocument.parse("""
+let document = try YAML.Document.parse("""
     defaults: &defaults {adapter: postgres, host: localhost}
     development:
       <<: *defaults
@@ -95,14 +95,14 @@ let document = try YAMLDocument.parse("""
 
 document.root["development"]?.range?.start.line   // 3
 document.root["defaults"]?.anchor                 // "defaults"
-try YAMLValue(document.root)["development"]       // ["adapter": "postgres", "host": "localhost", "database": "dev"]
+try YAML.Value(document.root)["development"]       // ["adapter": "postgres", "host": "localhost", "database": "dev"]
 ```
 
-A `YAMLNode` keeps what a value drops: tags, anchors, scalar and collection styles and source ranges. Aliases are
-resolved while composing; a recursive alias is an error. `YAMLDocument.parseAll` reads every document of a stream.
+A `YAML.Node` keeps what a value drops: tags, anchors, scalar and collection styles and source ranges. Aliases are
+resolved while composing; a recursive alias is an error. `YAML.Document.parseAll` reads every document of a stream.
 A node built in code with
-`YAMLNode("12")` is the string `"12"`; `YAMLNode(plain: "12")` is tagged as the schema resolves it (`!!int`), as if it
-had been parsed, so `YAMLDecoder` reads it as a number.
+`YAML.Node("12")` is the string `"12"`; `YAML.Node(plain: "12")` is tagged as the schema resolves it (`!!int`), as if it
+had been parsed, so `YAML.Decoder` reads it as a number.
 
 Every entry point that takes bytes takes a borrowed `Span<UInt8>` in UTF-8, UTF-16 or UTF-32: pass `array.span` or
 `data.span`.
@@ -110,7 +110,7 @@ Every entry point that takes bytes takes a borrowed `Span<UInt8>` in UTF-8, UTF-
 ### Fragments (RFC 9512)
 
 ```swift
-let document = try YAMLDocument.parse("servers:\n  - &main {url: https://example.com}")!
+let document = try YAML.Document.parse("servers:\n  - &main {url: https://example.com}")!
 try document.node(atFragment: "#/servers/0/url").scalar    // "https://example.com"
 try document.node(atFragment: "#*main")["url"]?.scalar     // "https://example.com"
 ```
@@ -118,10 +118,10 @@ try document.node(atFragment: "#*main")["url"]?.scalar     // "https://example.c
 ### Emitting
 
 ```swift
-var options = YAMLEmitter.Options()
+var options = YAML.Emitter.Options()
 options.sortKeys = true
 options.explicitStart = true
-YAMLEmitter(options: options).emit(["b": [1, 2], "a": "yes", "c": "multi\nline"])
+YAML.Emitter(options: options).emit(["b": [1, 2], "a": "yes", "c": "multi\nline"])
 // ---
 // a: 'yes'
 // b:
@@ -133,13 +133,13 @@ YAMLEmitter(options: options).emit(["b": [1, 2], "a": "yes", "c": "multi\nline"]
 ```
 
 Options cover indentation, line width, Unicode escaping, line breaks, document markers, `%YAML` directives,
-sorted keys, flow or block collections and the style of multi-line strings. Emitting a `YAMLNode` keeps its
+sorted keys, flow or block collections and the style of multi-line strings. Emitting a `YAML.Node` keeps its
 styles, tags and anchors.
 
 ### Events
 
 ```swift
-var parser = YAMLParser("key: [1, 2]")
+var parser = YAML.Parser("key: [1, 2]")
 while let event = try parser.next() {
     print(event.kind)   // streamStart, documentStart, mappingStart, scalar("key", …), …
 }
@@ -148,19 +148,19 @@ while let event = try parser.next() {
 ### Schemas
 
 ```swift
-try YAMLValue(parsing: "[yes, 0o777, 0777]")                                    // ["yes", 511, 777]
-try YAMLValue(parsing: "[yes, 0777, 1:30]", options: YAMLOptions(schema: .yaml11))  // [true, 511, 90]
-try YAMLValue(parsing: "%YAML 1.1\n---\n[yes, off]")                            // [true, false]
+try YAML.Value(parsing: "[yes, 0o777, 0777]")                                    // ["yes", 511, 777]
+try YAML.Value(parsing: "[yes, 0777, 1:30]", options: YAML.Options(schema: .yaml11))  // [true, 511, 90]
+try YAML.Value(parsing: "%YAML 1.1\n---\n[yes, off]")                            // [true, false]
 ```
 
-`YAMLOptions` also sets `mergeKeys`, `duplicateKeys` (`.error`, `.keepFirst`, `.keepLast`) and `limits`, and two
+`YAML.Options` also sets `mergeKeys`, `duplicateKeys` (`.error`, `.keepFirst`, `.keepLast`) and `limits`, and two
 leniencies for files written for libyaml and Yams, both off by default: `lenientFlowIndentation` reads flow
 collections whose lines sit at their parent's indentation (a closing `]` under its key), which YAML 1.2 makes an
 error; `lenientIntegers` lets an integer type decode from a whole-number float (`10.0`), as `JSONDecoder` does.
 
 ### Errors and limits
 
-Every error is a `YAMLError` (typed throws) with a kind, a message, a line and column and the offending line:
+Every error is a `YAML.Error` (typed throws) with a kind, a message, a line and column and the offending line:
 
 ```text
 2:1: error: scanner: found a line of a flow collection with insufficient indentation:
@@ -168,10 +168,10 @@ b: 3
 ^
 ```
 
-`YAMLDecoder` throws `DecodingError`s; their context's `underlyingError` is a `YAMLError` whose `location` points at
+`YAML.Decoder` throws `DecodingError`s; their context's `underlyingError` is a `YAML.Error` whose `location` points at
 the node at fault, so an editor can underline it.
 
-`YAMLLimits` bounds nesting depth (512) and alias expansion (1,000,000 nodes), so a "billion laughs" document fails
+`YAML.Limits` bounds nesting depth (512) and alias expansion (1,000,000 nodes), so a "billion laughs" document fails
 with `.limitExceeded` instead of exhausting memory. Nesting up to the limit is safe on any thread, including the
 512 KiB threads of Swift concurrency and Dispatch: nothing recurses per level of nesting.
 
@@ -180,8 +180,8 @@ with `.limitExceeded` instead of exhausting memory. Nesting up to the limit is s
 Every public type is a `Sendable` value, and parsing touches no shared state, so documents parse in parallel:
 
 ```swift
-let values = try await withThrowingTaskGroup(of: YAMLValue.self) { group in
-    for text in texts { group.addTask { try YAMLValue(parsing: text) } }
+let values = try await withThrowingTaskGroup(of: YAML.Value.self) { group in
+    for text in texts { group.addTask { try YAML.Value(parsing: text) } }
     return try await group.reduce(into: []) { $0.append($1) }
 }
 ```
@@ -190,23 +190,23 @@ let values = try await withThrowingTaskGroup(of: YAMLValue.self) { group in
 
 | Yams | swift-yaml |
 |------|------------|
-| `Yams.load(yaml:)` → `Any?` | `YAMLValue(parsing:)` → `YAMLValue` |
-| `Yams.compose(yaml:)` → `Node?` | `YAMLDocument.parse(_:)?.root` → `YAMLNode` |
-| `Yams.load_all` / `compose_all` | `YAMLValue.parseAll` / `YAMLDocument.parseAll` |
-| `Yams.dump(object:)`, `serialize(node:)` | `YAMLEmitter().emit(_:)` |
-| `YAMLDecoder` / `YAMLEncoder` | `YAMLDecoder` / `YAMLEncoder` (same shape) |
-| `Parser`, `Emitter` events | `YAMLParser`, `YAMLEvent` |
-| `Resolver.default` (YAML 1.1) | `YAMLSchema.core` by default; `.yaml11` for Yams' resolution |
-| `YamlError` | `YAMLError` |
+| `Yams.load(yaml:)` → `Any?` | `YAML.Value(parsing:)` → `YAML.Value` |
+| `Yams.compose(yaml:)` → `Node?` | `YAML.Document.parse(_:)?.root` → `YAML.Node` |
+| `Yams.load_all` / `compose_all` | `YAML.Value.parseAll` / `YAML.Document.parseAll` |
+| `Yams.dump(object:)`, `serialize(node:)` | `YAML.Emitter().emit(_:)` |
+| `YAMLDecoder` / `YAMLEncoder` | `YAML.Decoder` / `YAML.Encoder` (same shape) |
+| `Parser`, `Emitter` events | `YAML.Parser`, `YAML.Event` |
+| `Resolver.default` (YAML 1.1) | `YAML.Schema.core` by default; `.yaml11` for Yams' resolution |
+| `YamlError` | `YAML.Error` |
 
 The main behavioural difference is the default schema: YAML 1.2 core, where `yes`, `no`, `on` and `off` are strings
-and `0777` is decimal. Pass `YAMLOptions(schema: .yaml11)` to read documents written for YAML 1.1 the way Yams does.
-Yams' anchor and tag Codable strategies have no equivalent: work with `YAMLNode`s for that.
+and `0777` is decimal. Pass `YAML.Options(schema: .yaml11)` to read documents written for YAML 1.1 the way Yams does.
+Yams' anchor and tag Codable strategies have no equivalent: work with `YAML.Node`s for that.
 
 ## Design
 
-`Input` (encoding detection) → `Scanner` (tokens, on UTF-8 bytes) → `YAMLParser` (events) → `Composer` (node graph)
-→ constructor (values). The emitter and `YAMLEncoder` work on nodes; `YAMLDecoder` reads text from a flat array of
+`Input` (encoding detection) → `Scanner` (tokens, on UTF-8 bytes) → `YAML.Parser` (events) → `Composer` (node graph)
+→ constructor (values). The emitter and `YAML.Encoder` work on nodes; `YAML.Decoder` reads text from a flat array of
 the document's nodes instead, and composes only documents with aliases or merge keys. Composing, constructing, comparing, hashing
 and emitting walk nested collections with explicit stacks rather than recursion, so the nesting depth never depends on
 the size of the thread's stack; only your own `Codable` types recurse, through their `init(from:)` and

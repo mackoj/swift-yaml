@@ -10,7 +10,7 @@ struct YAMLTestSuiteValues {
     @Test(arguments: cases)
     func values(_ test: TestSuiteCase) throws {
         let expected = try JSONTestParser.parseAll(test.json ?? "").map(JSONComparable.init)
-        let actual = try YAMLValue.parseAll(bytes: test.input.span).map(JSONComparable.init)
+        let actual = try YAML.Value.parseAll(bytes: test.input.span).map(JSONComparable.init)
         #expect(actual == expected)
     }
 
@@ -28,7 +28,7 @@ enum JSONComparable: Hashable, CustomStringConvertible {
     case array([JSONComparable])
     case object([String: JSONComparable])
 
-    init(_ value: YAMLValue) {
+    init(_ value: YAML.Value) {
         switch value.untagged {
         case .null: self = .null
         case .bool(let v): self = .bool(v)
@@ -74,9 +74,9 @@ struct JSONTestParser {
     var bytes: [UInt8]
     var index = 0
 
-    static func parseAll(_ text: String) throws -> [YAMLValue] {
+    static func parseAll(_ text: String) throws -> [YAML.Value] {
         var parser = JSONTestParser(bytes: Array(text.utf8))
-        var values: [YAMLValue] = []
+        var values: [YAML.Value] = []
         parser.skipWhitespace()
         while parser.index < parser.bytes.count {
             values.append(try parser.value())
@@ -94,7 +94,7 @@ struct JSONTestParser {
         index += word.utf8.count
     }
 
-    mutating func value() throws -> YAMLValue {
+    mutating func value() throws -> YAML.Value {
         skipWhitespace()
         guard index < bytes.count else { throw Failure() }
         switch bytes[index] {
@@ -111,7 +111,7 @@ struct JSONTestParser {
             return .string(try string())
         case UInt8(ascii: "["):
             index += 1
-            var elements: [YAMLValue] = []
+            var elements: [YAML.Value] = []
             skipWhitespace()
             if bytes[index] == UInt8(ascii: "]") {
                 index += 1
@@ -127,7 +127,7 @@ struct JSONTestParser {
             }
         case UInt8(ascii: "{"):
             index += 1
-            var members = YAMLValue.Mapping()
+            var members = YAML.Value.Mapping()
             skipWhitespace()
             if bytes[index] == UInt8(ascii: "}") {
                 index += 1

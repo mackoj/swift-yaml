@@ -3,7 +3,7 @@
 //
 // Yams lets Codable types carry anchors and tags (`YamlAnchorProviding`, `YamlTagProviding`) and aliases equal values
 // on encode (`RedundancyAliasingStrategy`). swift-yaml has none of that Codable magic: anchors and tags live on
-// `YAMLNode`, the composer expands aliases, and the emitter writes `*anchor` again for a node equal to the one
+// `YAML.Node`, the composer expands aliases, and the emitter writes `*anchor` again for a node equal to the one
 // already written under that anchor. These ports exercise the same documents through those node-level mechanisms.
 
 import Testing
@@ -15,20 +15,20 @@ import YAML
 /// then checks the text reads back to an equal node and decodes back to `value`.
 private func roundTrip<T: Codable & Equatable>(
     of value: T, expectedYAML: String, sourceLocation: Testing.SourceLocation = #_sourceLocation,
-    adjust: (inout YAMLNode) -> Void = { _ in }
+    adjust: (inout YAML.Node) -> Void = { _ in }
 ) throws {
-    var node = try YAMLEncoder().encodeNode(value)
+    var node = try YAML.Encoder().encodeNode(value)
     adjust(&node)
-    let yaml = try YAMLEmitter().emit(node)
+    let yaml = try YAML.Emitter().emit(node)
     #expect(yaml == expectedYAML, "Produced YAML not identical to expected YAML.", sourceLocation: sourceLocation)
-    let reparsed = try #require(try YAMLDocument.parse(yaml), sourceLocation: sourceLocation)
+    let reparsed = try #require(try YAML.Document.parse(yaml), sourceLocation: sourceLocation)
     #expect(reparsed.root == node, "Emitted YAML did not read back to an equal node.", sourceLocation: sourceLocation)
-    let decoded = try YAMLDecoder().decode(T.self, from: yaml)
+    let decoded = try YAML.Decoder().decode(T.self, from: yaml)
     #expect(decoded == value, "\(T.self) did not round-trip to an equal value.", sourceLocation: sourceLocation)
 }
 
 /// Sets the anchor and/or tag of the value of `key` in a mapping node.
-private func modify(_ node: inout YAMLNode, key: String, _ change: (inout YAMLNode) -> Void) {
+private func modify(_ node: inout YAML.Node, key: String, _ change: (inout YAML.Node) -> Void) {
     guard case .mapping(var pairs) = node.content,
         let index = pairs.firstIndex(where: { $0.key.scalar == key })
     else {
@@ -39,7 +39,7 @@ private func modify(_ node: inout YAMLNode, key: String, _ change: (inout YAMLNo
     node.content = .mapping(pairs)
 }
 
-private func modify(_ node: inout YAMLNode, index: Int, _ change: (inout YAMLNode) -> Void) {
+private func modify(_ node: inout YAML.Node, index: Int, _ change: (inout YAML.Node) -> Void) {
     guard case .sequence(var elements) = node.content, elements.indices.contains(index) else {
         Issue.record("no element \(index)")
         return
@@ -48,7 +48,7 @@ private func modify(_ node: inout YAMLNode, index: Int, _ change: (inout YAMLNod
     node.content = .sequence(elements)
 }
 
-private func modify(_ node: inout YAMLNode, path: [String], _ change: (inout YAMLNode) -> Void) {
+private func modify(_ node: inout YAML.Node, path: [String], _ change: (inout YAML.Node) -> Void) {
     guard let first = path.first else { return change(&node) }
     modify(&node, key: first) { modify(&$0, path: Array(path.dropFirst()), change) }
 }
@@ -100,8 +100,8 @@ private let simple = Simple(nested: NestedStruct(stringValue: "it's a value"), i
                 """
         ) { $0.anchor = "simple" }
 
-        let node = try YAMLDecoder().decode(
-            YAMLNode.self, from: "&simple\nnested:\n  stringValue: it's a value\nintValue: 52\n")
+        let node = try YAML.Decoder().decode(
+            YAML.Node.self, from: "&simple\nnested:\n  stringValue: it's a value\nintValue: 52\n")
         #expect(node.anchor == "simple")
     }
 
@@ -147,10 +147,10 @@ private let simple = Simple(nested: NestedStruct(stringValue: "it's a value"), i
             intValue: 52
 
             """
-        let decoded = try YAMLDecoder().decode(SimpleWithStringTypeAnchorName.self, from: yaml)
+        let decoded = try YAML.Decoder().decode(SimpleWithStringTypeAnchorName.self, from: yaml)
         #expect(decoded == expected)
         #expect(decoded.yamlAnchor == nil)
-        #expect(try YAMLDecoder().decode(YAMLNode.self, from: yaml).anchor == "AnActualAnchor")
+        #expect(try YAML.Decoder().decode(YAML.Node.self, from: yaml).anchor == "AnActualAnchor")
     }
 }
 
@@ -370,7 +370,7 @@ private let simple = Simple(nested: NestedStruct(stringValue: "it's a value"), i
         try roundTrip(of: ["key": 52], expectedYAML: "key: &fifty_two 52\n") { node in
             modify(&node, key: "key") { $0.anchor = "fifty_two" }
         }
-        let decoded = try YAMLDecoder().decode([String: YAMLNode].self, from: "key: &fifty_two 52\n")
+        let decoded = try YAML.Decoder().decode([String: YAML.Node].self, from: "key: &fifty_two 52\n")
         #expect(decoded["key"]?.anchor == "fifty_two")
         #expect(decoded["key"]?.scalar == "52")
     }
@@ -380,14 +380,14 @@ private let simple = Simple(nested: NestedStruct(stringValue: "it's a value"), i
         try roundTrip(of: [52], expectedYAML: "- &fifty_two 52\n") { node in
             modify(&node, index: 0) { $0.anchor = "fifty_two" }
         }
-        let decoded = try YAMLDecoder().decode([YAMLNode].self, from: "- &fifty_two 52\n")
+        let decoded = try YAML.Decoder().decode([YAML.Node].self, from: "- &fifty_two 52\n")
         #expect(decoded.first?.anchor == "fifty_two")
     }
 
     // Yams: AnchorAliasingTests.testDecoder_anchorPreserving_RawRepresentable_scalar
     @Test func anchorPreservingScalar() throws {
         try roundTrip(of: 52, expectedYAML: "&fifty_two 52\n") { $0.anchor = "fifty_two" }
-        let decoded = try YAMLDecoder().decode(YAMLNode.self, from: "&fifty_two 52\n")
+        let decoded = try YAML.Decoder().decode(YAML.Node.self, from: "&fifty_two 52\n")
         #expect(decoded.anchor == "fifty_two")
         #expect(decoded.tag == .int)
     }
@@ -405,11 +405,11 @@ private let simple = Simple(nested: NestedStruct(stringValue: "it's a value"), i
     }
 
     private func metaPropertyKeyExposure(source: String) throws {
-        let decoded = try YAMLDecoder().decode(KeyCountAssertingStruct.self, from: source)
+        let decoded = try YAML.Decoder().decode(KeyCountAssertingStruct.self, from: source)
         #expect(decoded.someInt == 120)
         #expect(decoded.someString == "beep")
 
-        let dict = try YAMLDecoder().decode([String: String].self, from: source)
+        let dict = try YAML.Decoder().decode([String: String].self, from: source)
         #expect(dict["someInt"] == "120")
         #expect(dict["someString"] == "beep")
         #expect(dict.keys.count == 2)
@@ -429,9 +429,9 @@ private let simple = Simple(nested: NestedStruct(stringValue: "it's a value"), i
 
             """
         try roundTrip(of: simple, expectedYAML: yaml) { $0.tag = "simple" }
-        let node = try YAMLDecoder().decode(YAMLNode.self, from: yaml)
-        #expect(node.tag == YAMLTag(rawValue: "simple"))
-        #expect(try YAMLValue(parsing: yaml).tag == YAMLTag(rawValue: "simple"))
+        let node = try YAML.Decoder().decode(YAML.Node.self, from: yaml)
+        #expect(node.tag == YAML.Tag(rawValue: "simple"))
+        #expect(try YAML.Value(parsing: yaml).tag == YAML.Tag(rawValue: "simple"))
     }
 
     // Yams: TagCodingTests.testStringTypeTagName_valuePresent
@@ -474,10 +474,10 @@ private let simple = Simple(nested: NestedStruct(stringValue: "it's a value"), i
             intValue: 52
 
             """
-        let decoded = try YAMLDecoder().decode(SimpleWithStringTypeTagName.self, from: yaml)
+        let decoded = try YAML.Decoder().decode(SimpleWithStringTypeTagName.self, from: yaml)
         #expect(decoded == expected)
         #expect(decoded.yamlTag == nil)
-        #expect(try YAMLDecoder().decode(YAMLNode.self, from: yaml).tag == YAMLTag(rawValue: "An:Actual:Tag"))
+        #expect(try YAML.Decoder().decode(YAML.Node.self, from: yaml).tag == YAML.Tag(rawValue: "An:Actual:Tag"))
     }
 }
 
@@ -606,14 +606,14 @@ private let simple = Simple(nested: NestedStruct(stringValue: "it's a value"), i
             - *simple-Anchor
 
             """
-        #expect(try YAMLDecoder().decode([Simple].self, from: yaml) == [simple, simple])
-        let nodes = try YAMLDecoder().decode([YAMLNode].self, from: yaml)
+        #expect(try YAML.Decoder().decode([Simple].self, from: yaml) == [simple, simple])
+        let nodes = try YAML.Decoder().decode([YAML.Node].self, from: yaml)
         #expect(nodes.count == 2)
         for node in nodes {
             #expect(node.anchor == "simple-Anchor")
-            #expect(node.tag == YAMLTag(rawValue: "simple:Tag"))
+            #expect(node.tag == YAML.Tag(rawValue: "simple:Tag"))
         }
-        #expect(try YAMLEmitter().emit(YAMLNode(sequence: nodes)) == yaml)
+        #expect(try YAML.Emitter().emit(YAML.Node(sequence: nodes)) == yaml)
     }
 }
 
@@ -629,7 +629,7 @@ private let simple = Simple(nested: NestedStruct(stringValue: "it's a value"), i
     @Test func anchorEncodingUndeclaredBehavior() throws {
         let value = Example(myCustomAnchorDeclaration: "I-did-it-myyyyy-way", extraneousValue: 3)
         #expect(
-            try YAMLEncoder().encode(value) == """
+            try YAML.Encoder().encode(value) == """
                 myCustomAnchorDeclaration: I-did-it-myyyyy-way
                 extraneousValue: 3
 
@@ -646,16 +646,16 @@ private let simple = Simple(nested: NestedStruct(stringValue: "it's a value"), i
         }
         let value = Example(yamlAnchor: "I-did-it-myyyyy-way", extraneousValue: 3)
         #expect(
-            try YAMLEncoder().encode(value) == """
+            try YAML.Encoder().encode(value) == """
                 yamlAnchor: I-did-it-myyyyy-way
                 extraneousValue: 3
 
                 """)
 
-        var node = try YAMLEncoder().encodeNode(["extraneousValue": 3])
+        var node = try YAML.Encoder().encodeNode(["extraneousValue": 3])
         node.anchor = "I-did-it-myyyyy-way"
         #expect(
-            try YAMLEmitter().emit(node) == """
+            try YAML.Emitter().emit(node) == """
                 &I-did-it-myyyyy-way
                 extraneousValue: 3
 
@@ -664,15 +664,15 @@ private let simple = Simple(nested: NestedStruct(stringValue: "it's a value"), i
 
     // Anchors that cannot be written are rejected instead of producing broken YAML.
     @Test func invalidAnchorNameIsRejected() throws {
-        var node = YAMLNode("value")
+        var node = YAML.Node("value")
         node.anchor = "deliver us from |()evil"
-        #expect(throws: YAMLError.self) { try YAMLEmitter().emit(node) }
+        #expect(throws: YAML.Error.self) { try YAML.Emitter().emit(node) }
     }
 
     // Yams: AnchorTolerancesTests.testAnchorDecoding_undeclaredBehavior_1
     @Test func anchorDecodingUndeclaredBehavior1() {
         #expect(throws: DecodingError.self) {
-            try YAMLDecoder().decode(
+            try YAML.Decoder().decode(
                 Example.self,
                 from: """
                     &a-different-tag
@@ -687,7 +687,7 @@ private let simple = Simple(nested: NestedStruct(stringValue: "it's a value"), i
             var myCustomAnchorDeclaration: String?
             var extraneousValue: Int
         }
-        let decoded = try YAMLDecoder().decode(
+        let decoded = try YAML.Decoder().decode(
             Example.self,
             from: """
                 &a-different-tag
@@ -710,13 +710,13 @@ private let simple = Simple(nested: NestedStruct(stringValue: "it's a value"), i
             extraneousValue: 3
 
             """
-        #expect(try YAMLDecoder().decode(Example.self, from: yaml) == Example(yamlAnchor: nil, extraneousValue: 3))
-        #expect(try YAMLDecoder().decode(YAMLNode.self, from: yaml).anchor == "a-different-tag")
+        #expect(try YAML.Decoder().decode(Example.self, from: yaml) == Example(yamlAnchor: nil, extraneousValue: 3))
+        #expect(try YAML.Decoder().decode(YAML.Node.self, from: yaml).anchor == "a-different-tag")
     }
 
     // Yams: AnchorTolerancesTests.testAnchorDecoding_undeclaredBehavior_3
     @Test func anchorDecodingUndeclaredBehavior3() throws {
-        let decoded = try YAMLDecoder().decode(
+        let decoded = try YAML.Decoder().decode(
             Example.self,
             from: """
                 &a-different-tag
@@ -729,7 +729,7 @@ private let simple = Simple(nested: NestedStruct(stringValue: "it's a value"), i
 
     // Yams: AnchorTolerancesTests.testAnchorDecoding_undeclaredBehavior_2
     @Test func anchorDecodingUndeclaredBehavior2() throws {
-        let decoded = try YAMLDecoder().decode(
+        let decoded = try YAML.Decoder().decode(
             Example.self,
             from: """
                 &a-different-tag
@@ -753,7 +753,7 @@ private let simple = Simple(nested: NestedStruct(stringValue: "it's a value"), i
     @Test func tagEncodingUndeclaredBehavior() throws {
         let value = Example(myCustomTagDeclaration: "I-did-it-myyyyy-way", extraneousValue: 3)
         #expect(
-            try YAMLEncoder().encode(value) == """
+            try YAML.Encoder().encode(value) == """
                 myCustomTagDeclaration: I-did-it-myyyyy-way
                 extraneousValue: 3
 
@@ -770,16 +770,16 @@ private let simple = Simple(nested: NestedStruct(stringValue: "it's a value"), i
         }
         let value = Example(yamlTag: "I-did-it-myyyyy-way", extraneousValue: 3)
         #expect(
-            try YAMLEncoder().encode(value) == """
+            try YAML.Encoder().encode(value) == """
                 yamlTag: I-did-it-myyyyy-way
                 extraneousValue: 3
 
                 """)
 
-        var node = try YAMLEncoder().encodeNode(["extraneousValue": 3])
+        var node = try YAML.Encoder().encodeNode(["extraneousValue": 3])
         node.tag = "I-did-it-myyyyy-way"
         #expect(
-            try YAMLEmitter().emit(node) == """
+            try YAML.Emitter().emit(node) == """
                 !<I-did-it-myyyyy-way>
                 extraneousValue: 3
 
@@ -790,24 +790,24 @@ private let simple = Simple(nested: NestedStruct(stringValue: "it's a value"), i
     // libyaml percent-escapes `|` and `!` in verbatim tags. `!` is a valid URI character in a verbatim tag
     // (YAML 1.2 ns-uri-char), so our emitter leaves it; `|` is escaped as in Yams.
     @Test func tagEncodingUndeclaredBehavior4() throws {
-        var node = try YAMLEncoder().encodeNode(["extraneousValue": 3])
+        var node = try YAML.Encoder().encodeNode(["extraneousValue": 3])
         node.tag = "I-did-it-[]-*-|-!-()way"
-        let yaml = try YAMLEmitter().emit(node)
+        let yaml = try YAML.Emitter().emit(node)
         #expect(
             yaml == """
                 !<I-did-it-[]-*-%7C-!-()way>
                 extraneousValue: 3
 
                 """)
-        let reparsed = try #require(try YAMLDocument.parse(yaml))
+        let reparsed = try #require(try YAML.Document.parse(yaml))
         #expect(reparsed.root.mapping?.count == 1)
-        #expect(reparsed.root.tag == YAMLTag(rawValue: "I-did-it-[]-*-|-!-()way"))
+        #expect(reparsed.root.tag == YAML.Tag(rawValue: "I-did-it-[]-*-|-!-()way"))
     }
 
     // Yams: TagTolerancesTests.testTagDecoding_undeclaredBehavior_1
     @Test func tagDecodingUndeclaredBehavior1() {
         #expect(throws: DecodingError.self) {
-            try YAMLDecoder().decode(
+            try YAML.Decoder().decode(
                 Example.self,
                 from: """
                     !<a-different-tag>
@@ -823,7 +823,7 @@ private let simple = Simple(nested: NestedStruct(stringValue: "it's a value"), i
             var myCustomTagDeclaration: String?
             var extraneousValue: Int
         }
-        let decoded = try YAMLDecoder().decode(
+        let decoded = try YAML.Decoder().decode(
             Example.self,
             from: """
                 !<a-different-tag>
@@ -846,14 +846,14 @@ private let simple = Simple(nested: NestedStruct(stringValue: "it's a value"), i
             extraneousValue: 3
 
             """
-        #expect(try YAMLDecoder().decode(Example.self, from: yaml) == Example(yamlTag: nil, extraneousValue: 3))
-        #expect(try YAMLDecoder().decode(YAMLNode.self, from: yaml).tag == YAMLTag(rawValue: "a-different-tag"))
-        #expect(try YAMLValue(parsing: yaml) == .tagged("a-different-tag", ["extraneousValue": 3]))
+        #expect(try YAML.Decoder().decode(Example.self, from: yaml) == Example(yamlTag: nil, extraneousValue: 3))
+        #expect(try YAML.Decoder().decode(YAML.Node.self, from: yaml).tag == YAML.Tag(rawValue: "a-different-tag"))
+        #expect(try YAML.Value(parsing: yaml) == .tagged("a-different-tag", ["extraneousValue": 3]))
     }
 
     // Yams: TagTolerancesTests.testTagDecoding_undeclaredBehavior_3
     @Test func tagDecodingUndeclaredBehavior3() throws {
-        let decoded = try YAMLDecoder().decode(
+        let decoded = try YAML.Decoder().decode(
             Example.self,
             from: """
                 !<a-different-tag>
@@ -866,7 +866,7 @@ private let simple = Simple(nested: NestedStruct(stringValue: "it's a value"), i
 
     // Yams: TagTolerancesTests.testTagDecoding_undeclaredBehavior_2
     @Test func tagDecodingUndeclaredBehavior2() throws {
-        let decoded = try YAMLDecoder().decode(
+        let decoded = try YAML.Decoder().decode(
             Example.self,
             from: """
                 !<a-different-tag>
@@ -888,7 +888,7 @@ private let simple = Simple(nested: NestedStruct(stringValue: "it's a value"), i
 // MARK: - PerformanceTests
 //
 // Yams measures loading `SourceKitten#289/debug.yaml` (an llbuild manifest) through `load`, `compose` and
-// `YAMLDecoder`, in UTF-8 and UTF-16. Ported as correctness tests on a generated manifest of the same shape (no
+// `YAML.Decoder`, in UTF-8 and UTF-16. Ported as correctness tests on a generated manifest of the same shape (no
 // Foundation to read the fixture, no timing assertions).
 
 private enum Manifest289 {
@@ -973,7 +973,7 @@ private enum Manifest289 {
 }
 
 @Suite struct YamsPerformanceTests {
-    private func checkLoad(_ value: YAMLValue) throws {
+    private func checkLoad(_ value: YAML.Value) throws {
         let commands = try #require(value["commands"]?.mappingValue)
         #expect(commands.count == Manifest289.moduleCount)
         let module = try #require(commands.values.first { $0["module-name"]?.stringValue == Manifest289.spmName })
@@ -983,7 +983,7 @@ private enum Manifest289 {
         #expect(module["is-library"] == true)
     }
 
-    private func checkCompose(_ document: YAMLDocument?) throws {
+    private func checkCompose(_ document: YAML.Document?) throws {
         let commands = try #require(document?.root["commands"]?.mapping)
         #expect(commands.count == Manifest289.moduleCount)
         let module = try #require(commands.first { $0.value["module-name"]?.scalar == Manifest289.spmName }?.value)
@@ -1002,55 +1002,55 @@ private enum Manifest289 {
 
     // Yams: PerformanceTests.testUsingLoadWithUTF8
     @Test func usingLoadWithUTF8() throws {
-        try checkLoad(try YAMLValue(parsing: Manifest289.yaml))
+        try checkLoad(try YAML.Value(parsing: Manifest289.yaml))
     }
 
     // Yams: PerformanceTests.testUsingLoadWithUTF16
     @Test func usingLoadWithUTF16() throws {
-        try checkLoad(try YAMLValue(parsing: Manifest289.utf16.span))
+        try checkLoad(try YAML.Value(parsing: Manifest289.utf16.span))
     }
 
     // Yams: PerformanceTests.testUsingComposeWithUTF8
     @Test func usingComposeWithUTF8() throws {
-        try checkCompose(try YAMLDocument.parse(Manifest289.yaml))
+        try checkCompose(try YAML.Document.parse(Manifest289.yaml))
     }
 
     // Yams: PerformanceTests.testUsingComposeWithUTF16
     @Test func usingComposeWithUTF16() throws {
-        try checkCompose(try YAMLDocument.parse(bytes: Manifest289.utf16.span))
+        try checkCompose(try YAML.Document.parse(bytes: Manifest289.utf16.span))
     }
 
     // Yams: PerformanceTests.testUsingSwiftDecodableWithUTF8
     @Test func usingSwiftDecodableWithUTF8() throws {
-        try checkDecodable(try YAMLDecoder().decode(Manifest289.Manifest.self, from: Manifest289.yaml))
+        try checkDecodable(try YAML.Decoder().decode(Manifest289.Manifest.self, from: Manifest289.yaml))
     }
 
     // Yams: PerformanceTests.testUsingSwiftDecodableWithUTF16
     @Test func usingSwiftDecodableWithUTF16() throws {
-        try checkDecodable(try YAMLDecoder().decode(Manifest289.Manifest.self, from: Manifest289.utf16.span))
+        try checkDecodable(try YAML.Decoder().decode(Manifest289.Manifest.self, from: Manifest289.utf16.span))
     }
 
     // Emitting the large document and reading it back gives the same value.
     @Test func emitsLargeDocument() throws {
-        let value = try YAMLValue(parsing: Manifest289.yaml)
-        let emitted = YAMLEmitter().emit(value)
-        #expect(try YAMLValue(parsing: emitted) == value)
-        let document = try #require(try YAMLDocument.parse(Manifest289.yaml))
-        #expect(try YAMLDocument.parse(try YAMLEmitter().emit(document.root))?.root == document.root)
+        let value = try YAML.Value(parsing: Manifest289.yaml)
+        let emitted = YAML.Emitter().emit(value)
+        #expect(try YAML.Value(parsing: emitted) == value)
+        let document = try #require(try YAML.Document.parse(Manifest289.yaml))
+        #expect(try YAML.Document.parse(try YAML.Emitter().emit(document.root))?.root == document.root)
     }
 
     // Many aliases of a large anchored node stay within the default alias budget and expand correctly.
     @Test func manyAliases() throws {
         var yaml = "base: &base\n" + (0..<100).map { "  k\($0): v\($0)\n" }.joined() + "copies:\n"
         yaml += (0..<1000).map { _ in "- *base\n" }.joined()
-        let value = try YAMLValue(parsing: yaml)
+        let value = try YAML.Value(parsing: yaml)
         let copies = try #require(value["copies"]?.sequenceValue)
         #expect(copies.count == 1000)
         #expect(copies.allSatisfy { $0 == value["base"] })
         #expect(value["base"]?.mappingValue?.count == 100)
         // Writing the node back keeps the aliases.
-        let node = try #require(try YAMLDocument.parse(yaml)).root
-        let emitted = try YAMLEmitter().emit(node)
+        let node = try #require(try YAML.Document.parse(yaml)).root
+        let emitted = try YAML.Emitter().emit(node)
         #expect(emitted == yaml)
     }
 }
