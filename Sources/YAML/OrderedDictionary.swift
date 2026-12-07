@@ -5,48 +5,56 @@
 ///
 /// Equality and hashing are **order-insensitive**, matching YAML mapping semantics.
 public struct OrderedDictionary<Key: Hashable, Value> {
-    public private(set) var keys: [Key]
+    // Everything a lookup, an insertion or an iteration runs is `@inlinable`, so a caller in another module gets code
+    // specialized for its `Key` and `Value` instead of generic code that boxes them: this is what every `YAMLValue`
+    // mapping is made of. The stored properties are therefore `@usableFromInline` rather than private.
+
+    /// The keys, in insertion order.
+    @inlinable public var keys: [Key] { orderedKeys }
     /// The values, in the order of ``keys``.
-    public private(set) var values: [Value]
+    @inlinable public var values: [Value] { orderedValues }
+
+    @usableFromInline var orderedKeys: [Key]
+    @usableFromInline var orderedValues: [Value]
     /// The position of each key in ``keys`` and ``values``, once there are more than ``linearSearchLimit``; empty
     /// before that, when a linear search costs no more than hashing the key and saves an allocation per object.
     /// Iterating reads the two arrays and never hashes.
-    private var positions: [Key: Int]
-    static var linearSearchLimit: Int { 8 }
+    @usableFromInline var positions: [Key: Int]
+    @inlinable static var linearSearchLimit: Int { 8 }
 
-    public init() {
-        keys = []
-        values = []
+    @inlinable public init() {
+        orderedKeys = []
+        orderedValues = []
         positions = [:]
     }
 
     /// Creates an ordered dictionary from a sequence of pairs. Later duplicates win
     /// but keep the position of the first occurrence.
-    public init<S: Sequence>(_ elements: S) where S.Element == (Key, Value) {
+    @inlinable public init<S: Sequence>(_ elements: S) where S.Element == (Key, Value) {
         self.init()
         for (key, value) in elements { self[key] = value }
     }
 
-    public var count: Int { keys.count }
+    @inlinable public var count: Int { orderedKeys.count }
 
-    private func position(of key: Key) -> Int? {
-        keys.count > Self.linearSearchLimit ? positions[key] : keys.firstIndex(of: key)
+    @inlinable func position(of key: Key) -> Int? {
+        orderedKeys.count > Self.linearSearchLimit ? positions[key] : orderedKeys.firstIndex(of: key)
     }
-    public var isEmpty: Bool { keys.isEmpty }
+    @inlinable public var isEmpty: Bool { orderedKeys.isEmpty }
 
-    public subscript(key: Key) -> Value? {
-        get { position(of: key).map { values[$0] } }
+    @inlinable public subscript(key: Key) -> Value? {
+        get { position(of: key).map { orderedValues[$0] } }
         set {
             if let newValue {
                 if let position = position(of: key) {
-                    values[position] = newValue
+                    orderedValues[position] = newValue
                 } else {
-                    keys.append(key)
-                    values.append(newValue)
-                    if keys.count == Self.linearSearchLimit + 1 {
-                        positions = Dictionary(uniqueKeysWithValues: zip(keys, keys.indices))
-                    } else if keys.count > Self.linearSearchLimit + 1 {
-                        positions[key] = keys.count - 1
+                    orderedKeys.append(key)
+                    orderedValues.append(newValue)
+                    if orderedKeys.count == Self.linearSearchLimit + 1 {
+                        positions = Dictionary(uniqueKeysWithValues: zip(orderedKeys, orderedKeys.indices))
+                    } else if orderedKeys.count > Self.linearSearchLimit + 1 {
+                        positions[key] = orderedKeys.count - 1
                     }
                 }
             } else {
@@ -55,42 +63,49 @@ public struct OrderedDictionary<Key: Hashable, Value> {
         }
     }
 
-    @discardableResult
+    @inlinable @discardableResult
     public mutating func removeValue(forKey key: Key) -> Value? {
         guard let position = position(of: key) else { return nil }
-        keys.remove(at: position)
-        if keys.count > Self.linearSearchLimit {
+        orderedKeys.remove(at: position)
+        if orderedKeys.count > Self.linearSearchLimit {
             positions[key] = nil
-            for later in keys[position...] { positions[later]! -= 1 }
+            for later in orderedKeys[position...] { positions[later]! -= 1 }
         } else {
             positions = [:]
         }
-        return values.remove(at: position)
+        return orderedValues.remove(at: position)
     }
 
-    public func contains(key: Key) -> Bool { position(of: key) != nil }
+    @inlinable public func contains(key: Key) -> Bool { position(of: key) != nil }
+
+    /// Reserves room for `count` entries, so adding up to that many does not grow the storage again.
+    mutating func reserveCapacity(_ count: Int) {
+        orderedKeys.reserveCapacity(count)
+        orderedValues.reserveCapacity(count)
+    }
 
     /// Calls `body` with the value for `key` in place, so a uniquely referenced value is not copied, or returns `nil`
     /// when there is no such key.
     mutating func modifyValue<R>(forKey key: Key, _ body: (inout Value) throws -> R) rethrows -> R? {
         guard let position = position(of: key) else { return nil }
-        return try body(&values[position])
+        return try body(&orderedValues[position])
     }
 
     /// The stored key equal to `key` and its value. (Swift `String` equality is canonical-equivalence
     /// based; callers that need code-point equality compare the returned key.)
     func entry(forKey key: Key) -> (key: Key, value: Value)? {
         guard let position = position(of: key) else { return nil }
-        return (keys[position], values[position])
+        return (orderedKeys[position], orderedValues[position])
     }
 
-    public func mapValues<T>(_ transform: (Value) throws -> T) rethrows -> OrderedDictionary<Key, T> {
+    @inlinable public func mapValues<T>(_ transform: (Value) throws -> T) rethrows -> OrderedDictionary<Key, T> {
         var result = OrderedDictionary<Key, T>()
         for (key, value) in self { result[key] = try transform(value) }
         return result
     }
 
-    public func compactMapValues<T>(_ transform: (Value) throws -> T?) rethrows -> OrderedDictionary<Key, T> {
+    @inlinable public func compactMapValues<T>(_ transform: (Value) throws -> T?) rethrows -> OrderedDictionary<Key, T>
+    {
         var result = OrderedDictionary<Key, T>()
         for (key, value) in self {
             if let value = try transform(value) { result[key] = value }
@@ -98,43 +113,44 @@ public struct OrderedDictionary<Key: Hashable, Value> {
         return result
     }
 
-    public func filter(_ isIncluded: ((key: Key, value: Value)) throws -> Bool) rethrows -> OrderedDictionary {
+    @inlinable public func filter(_ isIncluded: ((key: Key, value: Value)) throws -> Bool) rethrows -> OrderedDictionary
+    {
         var result = OrderedDictionary()
         for element in self where try isIncluded(element) { result[element.key] = element.value }
         return result
     }
 
     /// An unordered view of the contents.
-    public var dictionary: [Key: Value] { Dictionary(uniqueKeysWithValues: zip(keys, values)) }
+    @inlinable public var dictionary: [Key: Value] { Dictionary(uniqueKeysWithValues: zip(orderedKeys, orderedValues)) }
 }
 
 extension OrderedDictionary: RandomAccessCollection {
     public typealias Element = (key: Key, value: Value)
     public typealias Index = Int
 
-    public var startIndex: Int { 0 }
-    public var endIndex: Int { keys.count }
+    @inlinable public var startIndex: Int { 0 }
+    @inlinable public var endIndex: Int { orderedKeys.count }
 
-    public subscript(position: Int) -> Element {
-        (keys[position], values[position])
+    @inlinable public subscript(position: Int) -> Element {
+        (orderedKeys[position], orderedValues[position])
     }
 }
 
 extension OrderedDictionary: ExpressibleByDictionaryLiteral {
-    public init(dictionaryLiteral elements: (Key, Value)...) {
+    @inlinable public init(dictionaryLiteral elements: (Key, Value)...) {
         self.init(elements)
     }
 }
 
 extension OrderedDictionary: Equatable where Value: Equatable {
-    public static func == (lhs: Self, rhs: Self) -> Bool {
+    @inlinable public static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.count == rhs.count && lhs.allSatisfy { rhs[$0.key] == $0.value }
     }
 }
 
 extension OrderedDictionary: Hashable where Value: Hashable {
     /// Order-insensitive, like `Dictionary`'s: the members' hashes are combined with XOR, which ignores order.
-    public func hash(into hasher: inout Hasher) {
+    @inlinable public func hash(into hasher: inout Hasher) {
         var members = 0
         for (key, value) in self {
             var member = Hasher()

@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Performance
+
+Numbers are p50 on the 1.3 MB catalogue of `Benchmarks/`, before → after.
+
+- `OrderedDictionary` is `@inlinable`, so code in another module, where `YAMLValue` mappings are read and built, is
+  specialized instead of running generic code that boxes keys and values. Reading three entries of each book from
+  another module: 4.7 ms / 90k allocations → 0.52 ms / 0. Building the book mappings: 48.8 ms / 550k → 6.7 ms / 55k.
+
 ## 0.1.0
 
 First release: a complete YAML 1.2 implementation in pure Swift, with no Foundation and no dependencies. It builds
