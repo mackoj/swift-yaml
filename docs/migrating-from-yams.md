@@ -8,7 +8,7 @@ the few places where the behaviour differs, from moving [Telaio](https://github.
 ## Package
 
 ```swift
-.package(url: "https://github.com/mackoj/swift-yaml.git", from: "1.0.0-rc.1"),
+.package(url: "https://github.com/mackoj/swift-yaml.git", from: "1.0.0"),
 // ...
 .product(name: "YAML", package: "swift-yaml"),
 ```

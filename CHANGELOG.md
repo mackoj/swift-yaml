@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.0
+
+First stable release: the API of 1.0.0-rc.1, unchanged. The migration guide now says that a decoding error's
+`underlyingError` is a `YAML.Error` with the node's location, and how to tell it from a syntax error (#31). Tried on
+swift-arazzo, PackageGeneratorPlugin and Telaio before release.
+
 ## 1.0.0-rc.1
 
 Breaking: the public API is trimmed and renamed for 1.0 (#5, #6, #26). Every public type is nested in the `YAML`
