@@ -52,7 +52,8 @@ public struct YAMLDecoder: Sendable {
         let root = document?.root ?? YAMLNode("", tag: .null)
         let context = DecodingContext(
             options: options, schema: document?.schema ?? options.schema ?? .core, userInfo: userInfo)
-        return try NodeDecoder(node: root, codingPath: [], context: context).decodeValue(type)
+        return try NodeDecoder(node: root, path: LazyCodingPath(parent: [], last: .none), context: context)
+            .decodeValue(type)
     }
 }
 
@@ -69,10 +70,33 @@ final class DecodingContext {
     }
 }
 
+/// The coding path of one decoder or encoder: its container's path, which the container builds once and its children
+/// share, and its own key or index. The whole path is built only when something reads it, usually an error, so a
+/// field decoded or encoded without error allocates nothing for its path.
+struct LazyCodingPath {
+    enum Last {
+        case none
+        case key(any CodingKey)
+        case index(Int)
+    }
+
+    let parent: [any CodingKey]
+    let last: Last
+
+    var resolved: [any CodingKey] {
+        switch last {
+        case .none: parent
+        case .key(let key): parent + [key]
+        case .index(let index): parent + [AnyCodingKey(index)]
+        }
+    }
+}
+
 struct NodeDecoder: Decoder {
     let node: YAMLNode
-    let codingPath: [any CodingKey]
+    let path: LazyCodingPath
     let context: DecodingContext
+    var codingPath: [any CodingKey] { path.resolved }
     var userInfo: [CodingUserInfoKey: Any] { context.userInfo }
 
     func container<Key: CodingKey>(keyedBy type: Key.Type) throws -> KeyedDecodingContainer<Key> {
@@ -80,14 +104,14 @@ struct NodeDecoder: Decoder {
             throw mismatch([String: Any].self, "expected a mapping")
         }
         return KeyedDecodingContainer(
-            try KeyedNodeContainer<Key>(pairs: pairs, decoder: self))
+            try KeyedNodeContainer<Key>(pairs: pairs, decoder: self, codingPath: codingPath))
     }
 
     func unkeyedContainer() throws -> any UnkeyedDecodingContainer {
         guard case .sequence(let elements) = node.content else {
             throw mismatch([Any].self, "expected a sequence")
         }
-        return UnkeyedNodeContainer(elements: elements, decoder: self)
+        return UnkeyedNodeContainer(elements: elements, decoder: self, codingPath: codingPath)
     }
 
     func singleValueContainer() throws -> any SingleValueDecodingContainer { self }
@@ -111,8 +135,9 @@ struct NodeDecoder: Decoder {
         return text
     }
 
-    func child(_ node: YAMLNode, key: any CodingKey) -> NodeDecoder {
-        NodeDecoder(node: node, codingPath: codingPath + [key], context: context)
+    /// The decoder of an entry or element of this decoder's container, whose path is `containerPath`.
+    func child(_ node: YAMLNode, in containerPath: [any CodingKey], at last: LazyCodingPath.Last) -> NodeDecoder {
+        NodeDecoder(node: node, path: LazyCodingPath(parent: containerPath, last: last), context: context)
     }
 
     func decodeValue<T: Decodable>(_ type: T.Type) throws -> T {
@@ -221,19 +246,20 @@ extension NodeDecoder: SingleValueDecodingContainer {
 
 struct KeyedNodeContainer<Key: CodingKey>: KeyedDecodingContainerProtocol {
     let decoder: NodeDecoder
+    let codingPath: [any CodingKey]
     /// The entries by key text, merge keys applied, in document order.
     let entries: OrderedDictionary<String, YAMLNode>
 
-    var codingPath: [any CodingKey] { decoder.codingPath }
     var allKeys: [Key] { entries.keys.compactMap { Key(stringValue: $0) } }
 
-    init(pairs: [YAMLNode.Pair], decoder: NodeDecoder) throws {
+    init(pairs: [YAMLNode.Pair], decoder: NodeDecoder, codingPath: [any CodingKey]) throws {
         self.decoder = decoder
-        entries = try Self.flatten(pairs, decoder: decoder)
+        self.codingPath = codingPath
+        entries = try Self.flatten(pairs, decoder: decoder, codingPath: codingPath)
     }
 
     private static func flatten(
-        _ pairs: [YAMLNode.Pair], decoder: NodeDecoder
+        _ pairs: [YAMLNode.Pair], decoder: NodeDecoder, codingPath: [any CodingKey]
     ) throws
         -> OrderedDictionary<String, YAMLNode>
     {
@@ -246,15 +272,16 @@ struct KeyedNodeContainer<Key: CodingKey>: KeyedDecodingContainerProtocol {
                 case .mapping: sources = [pair.value]
                 case .sequence(let elements): sources = elements
                 case .scalar:
-                    throw decoder.child(pair.value, key: AnyCodingKey("<<"))
+                    throw decoder.child(pair.value, in: codingPath, at: .key(AnyCodingKey("<<")))
                         .corrupted("expected a mapping or a sequence of mappings to merge")
                 }
                 for source in sources {
                     guard case .mapping(let sourcePairs) = source.content else {
-                        throw decoder.child(source, key: AnyCodingKey("<<"))
+                        throw decoder.child(source, in: codingPath, at: .key(AnyCodingKey("<<")))
                             .corrupted("expected a mapping to merge")
                     }
-                    for (key, value) in try flatten(sourcePairs, decoder: decoder) where merged[key] == nil {
+                    for (key, value) in try flatten(sourcePairs, decoder: decoder, codingPath: codingPath)
+                    where merged[key] == nil {
                         merged[key] = value
                     }
                 }
@@ -264,7 +291,8 @@ struct KeyedNodeContainer<Key: CodingKey>: KeyedDecodingContainerProtocol {
             if own[key] != nil {
                 switch decoder.context.options.duplicateKeys {
                 case .error:
-                    throw decoder.child(pair.key, key: AnyCodingKey(key)).corrupted("duplicate key '\(key)'")
+                    throw decoder.child(pair.key, in: codingPath, at: .key(AnyCodingKey(key)))
+                        .corrupted("duplicate key '\(key)'")
                 case .keepFirst: continue
                 case .keepLast: break
                 }
@@ -291,11 +319,11 @@ struct KeyedNodeContainer<Key: CodingKey>: KeyedDecodingContainerProtocol {
     }
 
     func decodeNil(forKey key: Key) throws -> Bool {
-        decoder.child(try node(key), key: key).decodeNil()
+        child(try node(key), key).decodeNil()
     }
 
     func decode<T: Decodable>(_ type: T.Type, forKey key: Key) throws -> T {
-        try decoder.child(try node(key), key: key).decodeValue(type)
+        try child(try node(key), key).decodeValue(type)
     }
 
     func nestedContainer<NestedKey: CodingKey>(
@@ -303,19 +331,23 @@ struct KeyedNodeContainer<Key: CodingKey>: KeyedDecodingContainerProtocol {
     ) throws
         -> KeyedDecodingContainer<NestedKey>
     {
-        try decoder.child(try node(key), key: key).container(keyedBy: type)
+        try child(try node(key), key).container(keyedBy: type)
     }
 
     func nestedUnkeyedContainer(forKey key: Key) throws -> any UnkeyedDecodingContainer {
-        try decoder.child(try node(key), key: key).unkeyedContainer()
+        try child(try node(key), key).unkeyedContainer()
     }
 
     func superDecoder() throws -> any Decoder {
-        decoder.child(entries["super"] ?? YAMLNode("", tag: .null), key: AnyCodingKey.superKey)
+        child(entries["super"] ?? YAMLNode("", tag: .null), AnyCodingKey.superKey)
     }
 
     func superDecoder(forKey key: Key) throws -> any Decoder {
-        decoder.child(entries[key.stringValue] ?? YAMLNode("", tag: .null), key: key)
+        child(entries[key.stringValue] ?? YAMLNode("", tag: .null), key)
+    }
+
+    private func child(_ node: YAMLNode, _ key: any CodingKey) -> NodeDecoder {
+        decoder.child(node, in: codingPath, at: .key(key))
     }
 }
 
@@ -324,14 +356,15 @@ struct KeyedNodeContainer<Key: CodingKey>: KeyedDecodingContainerProtocol {
 struct UnkeyedNodeContainer: UnkeyedDecodingContainer {
     let elements: [YAMLNode]
     let decoder: NodeDecoder
+    let codingPath: [any CodingKey]
     private(set) var currentIndex = 0
 
-    init(elements: [YAMLNode], decoder: NodeDecoder) {
+    init(elements: [YAMLNode], decoder: NodeDecoder, codingPath: [any CodingKey]) {
         self.elements = elements
         self.decoder = decoder
+        self.codingPath = codingPath
     }
 
-    var codingPath: [any CodingKey] { decoder.codingPath }
     var count: Int? { elements.count }
     var isAtEnd: Bool { currentIndex >= elements.count }
 
@@ -344,12 +377,12 @@ struct UnkeyedNodeContainer: UnkeyedDecodingContainer {
                     debugDescription: "the sequence has only \(elements.count) elements"))
         }
         defer { currentIndex += 1 }
-        return decoder.child(elements[currentIndex], key: AnyCodingKey(currentIndex))
+        return decoder.child(elements[currentIndex], in: codingPath, at: .index(currentIndex))
     }
 
     mutating func decodeNil() throws -> Bool {
         guard !isAtEnd else { return false }
-        if decoder.child(elements[currentIndex], key: AnyCodingKey(currentIndex)).decodeNil() {
+        if decoder.child(elements[currentIndex], in: codingPath, at: .index(currentIndex)).decodeNil() {
             currentIndex += 1
             return true
         }
