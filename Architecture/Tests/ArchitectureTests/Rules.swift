@@ -14,7 +14,9 @@ extension Rule {
             Write it against the standard library, as number parsing and formatting, Unicode decoding and base64 already \
             are. Platform differences go behind `#if os(…)` without importing anything; `pow` already links libm \
             in `Package.swift`. A new dependency is a decision for the maintainer, \
-            recorded in `Package.swift` and CONSTRAINTS.md first.
+            recorded in `Package.swift` and CONSTRAINTS.md first. The one exception, E1 in CONSTRAINTS.md, is \
+            `Sources/YAMLSerialization`: built only with the `Serialization` trait, it imports swift-serialization's \
+            `NewCodable` and `YAML`, and nothing else.
             """,
         badExample: """
             import Foundation

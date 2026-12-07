@@ -80,6 +80,46 @@ let text = try YAMLEncoder().encode(service)
 `YAMLValue`, `YAMLNode` and `YAMLTimestamp` properties decode as-is; `[UInt8]` also decodes from `!!binary`.
 Strings that would read back as another type (`"true"`, `"1.0"`, `"yes"`) are quoted on encoding.
 
+### swift-serialization (experimental)
+
+[swift-serialization](https://github.com/swiftlang/swift-serialization) is the successor to Codable: conformances
+come from macros, errors are typed, and coders are generic rather than existential. The `YAMLSerialization` module
+reads and writes its `CommonDecodable` and `CommonEncodable` types as YAML. It is an experiment behind the
+`Serialization` trait, off by default: without the trait, swift-yaml still has no dependencies.
+
+swift-serialization needs OS 27 on Apple platforms, and a manifest cannot see which traits are on, so
+`SWIFT_SERIALIZATION=1` raises swift-yaml's floor to OS 27 and turns the trait on: `SWIFT_SERIALIZATION=1 swift test`.
+From another package, enable the trait and add both libraries:
+
+```swift
+.package(url: "https://github.com/mackoj/swift-yaml.git", from: "0.1.0", traits: ["Serialization"]),
+.package(url: "https://github.com/swiftlang/swift-serialization.git", .upToNextMinor(from: "0.0.1")),
+// in the target:
+.product(name: "YAMLSerialization", package: "swift-yaml"),
+.product(name: "NewCodable", package: "swift-serialization"),
+```
+
+```swift
+import NewCodable
+import YAMLSerialization
+
+@CommonCodable
+struct Deployment {
+    let name: String
+    let replicas: Int
+    let ports: [Int]
+}
+
+let deployment = try CommonYAMLDecoder().decode(Deployment.self, from: "name: web\nreplicas: 3\nports: [80, 443]")
+let text = try CommonYAMLEncoder().encode(deployment)  // the same YAML as YAMLEncoder writes
+```
+
+`CommonYAMLDecoder` reads a document as `YAMLDecoder` does (schemas, merge keys, duplicate keys); errors are
+`CodingError.Decoding`s with the coding path and the source location. An enum case is written `name: {…}`, as with
+Codable. On the 1.3 MB catalogue of `Benchmarks/` it decodes 28% faster than `YAMLDecoder` from a composed document
+(11% from text) and encodes 5.7× faster to nodes (41% faster to text); `SWIFT_SERIALIZATION=1 swift package
+--package-path Benchmarks benchmark` runs the comparison.
+
 ### Nodes, anchors and locations
 
 ```swift

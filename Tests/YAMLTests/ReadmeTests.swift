@@ -1,3 +1,7 @@
+#if Serialization
+import NewCodable
+import YAMLSerialization
+#endif
 import Testing
 import YAML
 
@@ -29,6 +33,16 @@ import YAML
         #expect(text == "name: web\nreplicas: 3\nports:\n- 80\n- 443\n")
         #expect(try YAMLDecoder().decode(Service.self, from: text) == service)
     }
+
+    #if Serialization
+    @Test func serialization() throws {
+        let deployment = try CommonYAMLDecoder().decode(
+            ReadmeDeployment.self, from: "name: web\nreplicas: 3\nports: [80, 443]")
+        let text = try CommonYAMLEncoder().encode(deployment)
+        #expect(text == "name: web\nreplicas: 3\nports:\n- 80\n- 443\n")
+        #expect(deployment == ReadmeDeployment(name: "web", replicas: 3, ports: [80, 443]))
+    }
+    #endif
 
     @Test func nodes() throws {
         let document = try #require(
@@ -121,3 +135,13 @@ import YAML
         #expect(values.count == 3)
     }
 }
+
+#if Serialization
+/// `Deployment` from the README: macros cannot expand on a local type.
+@CommonCodable
+struct ReadmeDeployment: Equatable {
+    let name: String
+    let replicas: Int
+    let ports: [Int]
+}
+#endif

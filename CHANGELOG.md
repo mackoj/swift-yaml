@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- `YAMLSerialization` (experimental, behind the `Serialization` trait, off by default): `CommonYAMLDecoder` and
+  `CommonYAMLEncoder` read and write swift-serialization's `CommonDecodable` and `CommonEncodable` types as YAML.
+  `SWIFT_SERIALIZATION=1` turns the trait on and raises the floor to OS 27, which swift-serialization needs. Without
+  the trait, nothing changes: no dependency is fetched or built.
+
 ## 0.1.0
 
 First release: a complete YAML 1.2 implementation in pure Swift, with no Foundation and no dependencies.

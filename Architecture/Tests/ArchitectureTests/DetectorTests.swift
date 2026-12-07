@@ -20,6 +20,14 @@ import Testing
         #expect(found.map(\.location.line) == [1, 3, 5])
     }
 
+    @Test func onlyTheSerializationBridgeImportsSwiftSerialization() {
+        let bridge = "Sources/YAMLSerialization/File.swift"
+        let allowed = "public import NewCodable\npublic import YAML"
+        #expect(Detect.imports(in: scope(allowed, at: bridge)).isEmpty)
+        #expect(Detect.imports(in: scope("import Foundation", at: bridge)).map(\.location.line) == [1])
+        #expect(Detect.imports(in: scope(allowed)).map(\.location.line) == [1, 2])
+    }
+
     @Test func noImportsPass() {
         let found = Detect.imports(in: scope("// import Foundation\nlet text = \"import Foundation\""))
         #expect(found.isEmpty)

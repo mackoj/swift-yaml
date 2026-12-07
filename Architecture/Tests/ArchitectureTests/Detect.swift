@@ -3,10 +3,16 @@ import SwiftSyntax
 
 /// The detectors, separate from the codebase so `DetectorTests` can run them on snippets.
 enum Detect {
-    /// Every `import`, in `#if` blocks too: `Sources` imports nothing.
+    /// Every `import`, in `#if` blocks too: `Sources` imports nothing. The one exception (CONSTRAINTS.md, E1) is
+    /// ``serializationBridge``, the `Serialization` trait's module, which imports ``serializationBridgeImports`` and
+    /// nothing else.
     static func imports(in scope: Scope) -> [Match<ImportDeclSyntax>] {
-        scope.imports
+        scope.excluding(serializationBridge).imports
+            + scope.in(serializationBridge).imports.filter { !serializationBridgeImports.contains($0.node.moduleName) }
     }
+
+    static let serializationBridge = "/Sources/YAMLSerialization"
+    static let serializationBridgeImports: Set<String> = ["NewCodable", "YAML"]
 
     /// Free functions that write to standard output or read standard input.
     static let consoleFunctions: Set<String> = ["print", "debugPrint", "dump", "readLine"]

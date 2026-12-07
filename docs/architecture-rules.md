@@ -10,7 +10,7 @@ The dependency budget. Read before you add an `import` to `Sources`.
 
 `sources-import-nothing`: swift-yaml is pure Swift with no imports at all (CONSTRAINTS.md, "Dependency budget"; CODING_STANDARDS.md, "Standard library only"). Every client, on every platform, gets the library without Foundation's size or its differences between Darwin and Linux. One import is a dependency for all of them.
 
-**How to fix:** Write it against the standard library, as number parsing and formatting, Unicode decoding and base64 already are. Platform differences go behind `#if os(…)` without importing anything; `pow` already links libm in `Package.swift`. A new dependency is a decision for the maintainer, recorded in `Package.swift` and CONSTRAINTS.md first.
+**How to fix:** Write it against the standard library, as number parsing and formatting, Unicode decoding and base64 already are. Platform differences go behind `#if os(…)` without importing anything; `pow` already links libm in `Package.swift`. A new dependency is a decision for the maintainer, recorded in `Package.swift` and CONSTRAINTS.md first. The one exception, E1 in CONSTRAINTS.md, is `Sources/YAMLSerialization`: built only with the `Serialization` trait, it imports swift-serialization's `NewCodable` and `YAML`, and nothing else.
 
 Bad:
 

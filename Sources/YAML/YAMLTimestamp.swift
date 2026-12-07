@@ -139,11 +139,11 @@ public struct YAMLTimestamp: Hashable, Sendable, CustomStringConvertible {
 }
 
 /// RFC 4648 base64, as `!!binary` uses it.
-enum Base64 {
+package enum Base64 {
     private static let alphabet = Array("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/".utf8)
 
     /// Decodes base64, ignoring whitespace and line breaks (block scalars wrap it). `nil` if malformed.
-    static func decode(_ string: String) -> [UInt8]? {
+    package static func decode(_ string: String) -> [UInt8]? {
         var output: [UInt8] = []
         output.reserveCapacity(string.utf8.count * 3 / 4)
         var accumulator: UInt32 = 0
@@ -176,7 +176,7 @@ enum Base64 {
     }
 
     /// Encodes `bytes` as base64 with padding and no line breaks.
-    static func encode(_ bytes: some Collection<UInt8>) -> String {
+    package static func encode(_ bytes: some Collection<UInt8>) -> String {
         var output: [UInt8] = []
         output.reserveCapacity((bytes.count + 2) / 3 * 4)
         var iterator = bytes.makeIterator()

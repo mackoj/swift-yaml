@@ -132,4 +132,15 @@ let benchmarks: @Sendable () -> Void = {
     Benchmark("Yams: encode catalogue, large") { _ in
         blackHole(try Yams.YAMLEncoder().encode(catalogue))
     }
+    let nodes = try! YAMLDocument.parse(Fixtures.largeText)!.root
+    Benchmark("Decode catalogue from nodes, large") { _ in
+        blackHole(try YAML.YAMLDecoder().decode(Catalogue.self, from: nodes))
+    }
+    Benchmark("Encode catalogue to nodes, large") { _ in
+        blackHole(try YAML.YAMLEncoder().encodeNode(catalogue))
+    }
+
+    #if SERIALIZATION
+    serializationBenchmarks(nodes: nodes)
+    #endif
 }

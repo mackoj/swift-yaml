@@ -32,3 +32,4 @@ Linux is the platform most likely to break (no Objective-C Foundation, `libm` li
 
 | ID | Rule | Path | Reason | Owner | Expires |
 |----|------|------|--------|-------|---------|
+| E1 | Dependency budget | `Sources/YAMLSerialization/` | Experiment with swift-serialization, Codable's successor: the module imports its `NewCodable` (and `YAML`). It builds only with the `Serialization` trait, off by default, so without the trait SwiftPM neither fetches nor builds the dependency, and the `YAML` module still imports nothing. `sources-import-nothing` checks the narrower rule. | mackoj | 2027-06-30 |

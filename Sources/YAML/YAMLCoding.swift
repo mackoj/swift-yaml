@@ -138,32 +138,25 @@ struct NodeDecoder: Decoder {
 // MARK: - Single value
 
 extension NodeDecoder: SingleValueDecodingContainer {
-    func decodeNil() -> Bool {
-        guard case .scalar(let text) = node.content else { return false }
-        return node.tag == .null && (node.scalarStyle == .plain || text.isEmpty)
-    }
+    func decodeNil() -> Bool { ScalarReading.isNull(node) }
 
     private func text(_ type: Any.Type) throws -> String {
         guard let text = node.scalar else { throw mismatch(type, "expected a scalar") }
         return text
     }
 
-    /// The text of a scalar to read as a boolean or a number: a scalar that is a string on purpose (quoted, or
-    /// tagged `!!str` while it would resolve to something else) is not one.
     private func typedText(_ type: Any.Type, _ expected: String) throws -> [UInt8] {
-        let text = try text(type)
-        if node.tag == .str && (node.scalarStyle != .plain || context.schema.resolve(plain: text) != .str) {
+        guard let bytes = ScalarReading.typedBytes(node, text: try text(type), schema: context.schema) else {
             throw mismatch(type, "expected \(expected), not a string")
         }
-        return Array(text.utf8)
+        return bytes
     }
 
     func decode(_ type: Bool.Type) throws -> Bool {
         let bytes = try typedText(type, "a boolean")
-        let value =
-            node.tag == .bool || context.schema == .yaml11
-            ? ScalarSyntax.yaml11Bool(bytes) : ScalarSyntax.coreBool(bytes)
-        guard let value else { throw mismatch(type, "expected a boolean") }
+        guard let value = ScalarReading.bool(bytes, tag: node.tag, schema: context.schema) else {
+            throw mismatch(type, "expected a boolean")
+        }
         return value
     }
 
@@ -173,8 +166,9 @@ extension NodeDecoder: SingleValueDecodingContainer {
 
     func decode(_ type: Double.Type) throws -> Double {
         let bytes = try typedText(type, "a number")
-        if let value = ScalarSyntax.integer(bytes, yaml11: context.schema == .yaml11) { return Double(value) }
-        guard let value = ScalarSyntax.double(bytes) else { throw mismatch(type, "expected a number") }
+        guard let value = ScalarReading.double(bytes, schema: context.schema) else {
+            throw mismatch(type, "expected a number")
+        }
         return value
     }
 
@@ -193,15 +187,11 @@ extension NodeDecoder: SingleValueDecodingContainer {
 
     private func integer<T: FixedWidthInteger>(_ type: T.Type) throws -> T {
         let bytes = try typedText(type, "an integer")
-        let text = String(decoding: bytes, as: Unicode.UTF8.self)
-        if let value = ScalarSyntax.integer(bytes, yaml11: context.schema == .yaml11) {
-            guard let exact = T(exactly: value) else { throw corrupted("\(value) does not fit in \(T.self)") }
-            return exact
+        switch ScalarReading.integer(bytes, as: type, schema: context.schema) {
+        case .success(let value): return value
+        case .failure(let overflow): throw corrupted("\(overflow.value) does not fit in \(T.self)")
+        case nil: throw mismatch(type, "expected an integer")
         }
-        // Unsigned values above Int.max, and integral floats such as `1.0` or `1e3`.
-        if let value = T(text.filter { $0 != "_" && $0 != "+" }) { return value }
-        if let double = ScalarSyntax.double(bytes), let exact = T(exactly: double) { return exact }
-        throw mismatch(type, "expected an integer")
     }
 
     func decode<T: Decodable>(_ type: T.Type) throws -> T { try decodeValue(type) }
@@ -219,51 +209,11 @@ struct KeyedNodeContainer<Key: CodingKey>: KeyedDecodingContainerProtocol {
 
     init(pairs: [YAMLNode.Pair], decoder: NodeDecoder) throws {
         self.decoder = decoder
-        entries = try Self.flatten(pairs, decoder: decoder)
-    }
-
-    private static func flatten(
-        _ pairs: [YAMLNode.Pair], decoder: NodeDecoder
-    ) throws
-        -> OrderedDictionary<String, YAMLNode>
-    {
-        var own = OrderedDictionary<String, YAMLNode>()
-        var merged = OrderedDictionary<String, YAMLNode>()
-        for pair in pairs {
-            if decoder.context.options.mergeKeys, pair.key.tag == .merge, pair.key.scalar != nil {
-                let sources: [YAMLNode]
-                switch pair.value.content {
-                case .mapping: sources = [pair.value]
-                case .sequence(let elements): sources = elements
-                case .scalar:
-                    throw decoder.child(pair.value, key: AnyCodingKey("<<"))
-                        .corrupted("expected a mapping or a sequence of mappings to merge")
-                }
-                for source in sources {
-                    guard case .mapping(let sourcePairs) = source.content else {
-                        throw decoder.child(source, key: AnyCodingKey("<<"))
-                            .corrupted("expected a mapping to merge")
-                    }
-                    for (key, value) in try flatten(sourcePairs, decoder: decoder) where merged[key] == nil {
-                        merged[key] = value
-                    }
-                }
-                continue
-            }
-            guard let key = pair.key.scalar else { continue }
-            if own[key] != nil {
-                switch decoder.context.options.duplicateKeys {
-                case .error:
-                    throw decoder.child(pair.key, key: AnyCodingKey(key)).corrupted("duplicate key '\(key)'")
-                case .keepFirst: continue
-                case .keepLast: break
-                }
-            }
-            own[key] = pair.value
+        do {
+            entries = try YAMLNode.flattened(pairs, options: decoder.context.options) { $0.value }
+        } catch {
+            throw decoder.child(error.node, key: AnyCodingKey(error.key)).corrupted(error.message)
         }
-        guard !merged.isEmpty else { return own }
-        for (key, value) in own { merged[key] = value }
-        return merged
     }
 
     func contains(_ key: Key) -> Bool { entries[key.stringValue] != nil }
@@ -364,6 +314,118 @@ struct UnkeyedNodeContainer: UnkeyedDecodingContainer {
 
     mutating func superDecoder() throws -> any Decoder {
         try next(Any.self)
+    }
+}
+
+// MARK: - Shared with the YAMLSerialization module
+
+/// How a scalar reads as `nil`, a boolean or a number. ``YAMLDecoder`` and the `YAMLSerialization` module's decoder
+/// share it, so that both read the same document the same way.
+package enum ScalarReading {
+    /// Whether `node` reads as `nil`: a plain `null`, `~` or empty scalar, or an empty one tagged `!!null`.
+    package static func isNull(_ node: YAMLNode) -> Bool {
+        guard case .scalar(let text) = node.content else { return false }
+        return node.tag == .null && (node.scalarStyle == .plain || text.isEmpty)
+    }
+
+    /// The UTF-8 of `text`, the text of the scalar `node`, to read as a boolean or a number; `nil` for a scalar that
+    /// is a string on purpose (quoted, or tagged `!!str` while it would resolve to something else).
+    package static func typedBytes(_ node: YAMLNode, text: String, schema: YAMLSchema) -> [UInt8]? {
+        if node.tag == .str && (node.scalarStyle != .plain || schema.resolve(plain: text) != .str) { return nil }
+        return Array(text.utf8)
+    }
+
+    /// The boolean `bytes` spell: the core schema's forms, plus YAML 1.1's `yes`/`no`/`on`/`off` under the YAML 1.1
+    /// schema or an explicit `!!bool` tag.
+    package static func bool(_ bytes: [UInt8], tag: YAMLTag, schema: YAMLSchema) -> Bool? {
+        tag == .bool || schema == .yaml11 ? ScalarSyntax.yaml11Bool(bytes) : ScalarSyntax.coreBool(bytes)
+    }
+
+    /// The number `bytes` spell, integer forms of the schema included.
+    package static func double(_ bytes: [UInt8], schema: YAMLSchema) -> Double? {
+        if let value = ScalarSyntax.integer(bytes, yaml11: schema == .yaml11) { return Double(value) }
+        return ScalarSyntax.double(bytes)
+    }
+
+    /// An integer that does not fit in the requested type.
+    package struct Overflow: Error {
+        package let value: Int
+    }
+
+    /// The integer `bytes` spell as a `T`, in any integer form of the schema, above `Int.max`, or as an integral
+    /// float such as `1.0` or `1e3`: `nil` if they are not an integer, a failure if it does not fit in `T`.
+    package static func integer<T: FixedWidthInteger>(
+        _ bytes: [UInt8], as type: T.Type, schema: YAMLSchema
+    ) -> Result<T, Overflow>? {
+        if let value = ScalarSyntax.integer(bytes, yaml11: schema == .yaml11) {
+            guard let exact = T(exactly: value) else { return .failure(Overflow(value: value)) }
+            return .success(exact)
+        }
+        let text = String(decoding: bytes, as: Unicode.UTF8.self)
+        if let value = T(text.filter { $0 != "_" && $0 != "+" }) { return .success(value) }
+        if let double = ScalarSyntax.double(bytes), let exact = T(exactly: double) { return .success(exact) }
+        return nil
+    }
+}
+
+extension YAMLNode {
+    /// A node that cannot be flattened into its mapping: the node, the key it is under and what is wrong with it.
+    package struct FlatteningFailure: Error {
+        package let node: YAMLNode
+        package let key: String
+        package let message: String
+    }
+
+    /// ``flattened(_:options:entry:)`` keeping whole pairs, and specialized here: a generic call from another module
+    /// would not be, and would allocate for every entry.
+    package static func flattened(
+        _ pairs: [Pair], options: YAMLOptions
+    ) throws(FlatteningFailure) -> OrderedDictionary<String, Pair> {
+        try flattened(pairs, options: options) { $0 }
+    }
+
+    /// The entries of a mapping by key text, in document order: `<<` merge keys applied when
+    /// ``YAMLOptions/mergeKeys`` is on, repeated keys handled as ``YAMLOptions/duplicateKeys`` says, pairs with a
+    /// non-scalar key left out. `entry` makes an entry of a pair.
+    package static func flattened<Entry>(
+        _ pairs: [Pair], options: YAMLOptions, entry: (Pair) -> Entry
+    ) throws(FlatteningFailure) -> OrderedDictionary<String, Entry> {
+        var own = OrderedDictionary<String, Entry>()
+        var merged = OrderedDictionary<String, Entry>()
+        for pair in pairs {
+            if options.mergeKeys, pair.key.tag == .merge, pair.key.scalar != nil {
+                let sources: [YAMLNode]
+                switch pair.value.content {
+                case .mapping: sources = [pair.value]
+                case .sequence(let elements): sources = elements
+                case .scalar:
+                    throw FlatteningFailure(
+                        node: pair.value, key: "<<", message: "expected a mapping or a sequence of mappings to merge")
+                }
+                for source in sources {
+                    guard case .mapping(let sourcePairs) = source.content else {
+                        throw FlatteningFailure(node: source, key: "<<", message: "expected a mapping to merge")
+                    }
+                    for (key, value) in try flattened(sourcePairs, options: options, entry: entry)
+                    where merged[key] == nil {
+                        merged[key] = value
+                    }
+                }
+                continue
+            }
+            guard let key = pair.key.scalar else { continue }
+            if own[key] != nil {
+                switch options.duplicateKeys {
+                case .error: throw FlatteningFailure(node: pair.key, key: key, message: "duplicate key '\(key)'")
+                case .keepFirst: continue
+                case .keepLast: break
+                }
+            }
+            own[key] = entry(pair)
+        }
+        guard !merged.isEmpty else { return own }
+        for (key, value) in own { merged[key] = value }
+        return merged
     }
 }
 
@@ -475,13 +537,7 @@ struct NodeEncoder: Encoder, SingleValueEncodingContainer {
     func encode(_ value: Bool) throws { set(value ? "true" : "false", .bool) }
     func encode(_ value: String) throws { set(value, .str) }
     func encode(_ value: Double) throws { set(YAMLEmitter.text(of: value), .float) }
-    func encode(_ value: Float) throws {
-        // Through the shortest `Float` text, so that 0.1 stays 0.1 rather than 0.10000000149011612.
-        set(
-            value.isFinite
-                ? YAMLEmitter.text(of: Double(String(value)) ?? Double(value)) : YAMLEmitter.text(of: Double(value)),
-            .float)
-    }
+    func encode(_ value: Float) throws { set(YAMLEmitter.text(of: value), .float) }
     func encode(_ value: Int) throws { set(String(value), .int) }
     func encode(_ value: Int8) throws { set(String(value), .int) }
     func encode(_ value: Int16) throws { set(String(value), .int) }

@@ -128,11 +128,17 @@ public struct YAMLEmitter: Hashable, Sendable {
 
     /// The canonical YAML text of a float: `.inf`, `-.inf`, `.nan`, or the shortest decimal that reads back exactly,
     /// always with a `.` or an exponent so that it stays a float.
-    static func text(of value: Double) -> String {
+    package static func text(of value: Double) -> String {
         if value.isNaN { return ".nan" }
         if value.isInfinite { return value < 0 ? "-.inf" : ".inf" }
         let text = String(value)
         return text.contains(where: { $0 == "." || $0 == "e" }) ? text : text + ".0"
+    }
+
+    /// The canonical YAML text of a `Float`, through its shortest text so that 0.1 stays 0.1 rather than
+    /// 0.10000000149011612.
+    package static func text(of value: Float) -> String {
+        value.isFinite ? text(of: Double(String(value)) ?? Double(value)) : text(of: Double(value))
     }
 
     /// The order of ``Options/sortKeys``: numbers numerically, then strings by code point, then anything else by its
