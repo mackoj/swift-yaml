@@ -12,7 +12,9 @@
 /// Decoding is driven by the requested type and reads the scalar's text: a `String` property accepts any scalar
 /// (`version: 1.0` decodes as `"1.0"`), an `Int` accepts any integer form of the document's schema, and only a plain
 /// `null`/`~`/empty scalar decodes as `nil`. `<<` merge keys are applied. Errors are `DecodingError`s whose debug
-/// description says where in the source the problem is; malformed YAML throws ``YAMLError``.
+/// description says where in the source the problem is, and whose context's `underlyingError` is a ``YAMLError`` of
+/// kind ``YAMLError/Kind/constructor`` with the ``YAMLError/location`` of the node at fault; malformed YAML throws
+/// ``YAMLError``.
 ///
 /// ``YAMLValue``, ``YAMLNode`` and ``YAMLTimestamp`` properties decode directly; `[UInt8]` also decodes from
 /// `!!binary`.
@@ -27,20 +29,26 @@ public struct YAMLDecoder: Sendable {
 
     /// Decodes the only document of `yaml`; an empty stream decodes as a `null` scalar.
     public func decode<T: Decodable>(_ type: T.Type = T.self, from yaml: String) throws -> T {
+        if let tape = tape(for: type, YAMLParser(yaml, limits: options.limits, lenientFlowIndentation: lenient)) {
+            return try decode(type, from: tape)
+        }
         let document = try YAMLDocument.parse(yaml, options: options)
         return try decode(type, from: document)
     }
 
     /// Decodes the only document of `bytes` (UTF-8, UTF-16 or UTF-32; an array, a slice or `Data`).
     public func decode<T: Decodable>(_ type: T.Type = T.self, from bytes: some Collection<UInt8>) throws -> T {
+        if let tape = tape(for: type, YAMLParser(bytes: bytes, limits: options.limits, lenientFlowIndentation: lenient))
+        {
+            return try decode(type, from: tape)
+        }
         let document = try YAMLDocument.parse(bytes: bytes, options: options)
         return try decode(type, from: document)
     }
 
     /// Decodes the only document of borrowed bytes (`array.span`, `data.span`).
     public func decode<T: Decodable>(_ type: T.Type = T.self, from bytes: Span<UInt8>) throws -> T {
-        let document = try YAMLDocument.parse(bytes: bytes, options: options)
-        return try decode(type, from: document)
+        try decode(type, from: Input.copy(bytes))
     }
 
     /// Decodes a node, reading its untagged plain scalars with ``YAMLOptions/schema`` (or the core schema).
@@ -48,11 +56,27 @@ public struct YAMLDecoder: Sendable {
         try decode(type, from: YAMLDocument(root: node, schema: options.schema ?? .core))
     }
 
+    private var lenient: Bool { options.lenientFlowIndentation }
+
+    /// The tape of the document `parser` reads, unless `type` needs the composed node anyway or the document has to be
+    /// composed (see ``DecodingTape``).
+    private func tape<T>(for type: T.Type, _ parser: consuming YAMLParser) -> DecodingTape? {
+        guard T.self != YAMLNode.self, T.self != YAMLValue.self else { return nil }
+        return DecodingTape(parser, options: options)
+    }
+
+    private func decode<T: Decodable>(_ type: T.Type, from tape: DecodingTape) throws -> T {
+        let context = DecodingContext(options: options, schema: tape.schema, userInfo: userInfo)
+        return try TapeDecoder(tape: tape, index: 0, path: LazyCodingPath(parent: [], last: .none), context: context)
+            .decodeValue(type)
+    }
+
     private func decode<T: Decodable>(_ type: T.Type, from document: YAMLDocument?) throws -> T {
         let root = document?.root ?? YAMLNode("", tag: .null)
         let context = DecodingContext(
             options: options, schema: document?.schema ?? options.schema ?? .core, userInfo: userInfo)
-        return try NodeDecoder(node: root, codingPath: [], context: context).decodeValue(type)
+        return try NodeDecoder(node: root, path: LazyCodingPath(parent: [], last: .none), context: context)
+            .decodeValue(type)
     }
 }
 
@@ -69,10 +93,33 @@ final class DecodingContext {
     }
 }
 
+/// The coding path of one decoder or encoder: its container's path, which the container builds once and its children
+/// share, and its own key or index. The whole path is built only when something reads it, usually an error, so a
+/// field decoded or encoded without error allocates nothing for its path.
+struct LazyCodingPath {
+    enum Last {
+        case none
+        case key(any CodingKey)
+        case index(Int)
+    }
+
+    let parent: [any CodingKey]
+    let last: Last
+
+    var resolved: [any CodingKey] {
+        switch last {
+        case .none: parent
+        case .key(let key): parent + [key]
+        case .index(let index): parent + [AnyCodingKey(index)]
+        }
+    }
+}
+
 struct NodeDecoder: Decoder {
     let node: YAMLNode
-    let codingPath: [any CodingKey]
+    let path: LazyCodingPath
     let context: DecodingContext
+    var codingPath: [any CodingKey] { path.resolved }
     var userInfo: [CodingUserInfoKey: Any] { context.userInfo }
 
     func container<Key: CodingKey>(keyedBy type: Key.Type) throws -> KeyedDecodingContainer<Key> {
@@ -80,39 +127,43 @@ struct NodeDecoder: Decoder {
             throw mismatch([String: Any].self, "expected a mapping")
         }
         return KeyedDecodingContainer(
-            try KeyedNodeContainer<Key>(pairs: pairs, decoder: self))
+            try KeyedNodeContainer<Key>(pairs: pairs, decoder: self, codingPath: codingPath))
     }
 
     func unkeyedContainer() throws -> any UnkeyedDecodingContainer {
         guard case .sequence(let elements) = node.content else {
             throw mismatch([Any].self, "expected a sequence")
         }
-        return UnkeyedNodeContainer(elements: elements, decoder: self)
+        return UnkeyedNodeContainer(elements: elements, decoder: self, codingPath: codingPath)
     }
 
     func singleValueContainer() throws -> any SingleValueDecodingContainer { self }
 
     func mismatch(_ type: Any.Type, _ message: String) -> DecodingError {
-        .typeMismatch(type, DecodingError.Context(codingPath: codingPath, debugDescription: describe(message)))
+        .typeMismatch(type, context(message))
     }
 
-    func corrupted(_ message: String) -> DecodingError {
-        .dataCorrupted(DecodingError.Context(codingPath: codingPath, debugDescription: describe(message)))
+    func corrupted(_ message: String, underlyingError: YAMLError? = nil) -> DecodingError {
+        .dataCorrupted(context(message, underlyingError: underlyingError))
     }
 
-    func describe(_ message: String) -> String {
+    /// The context of an error about this decoder's node: its path, a message that names what was found and where,
+    /// and the same as a ``YAMLError`` with the node's location, unless `underlyingError` is a more precise one.
+    func context(_ message: String, underlyingError: YAMLError? = nil) -> DecodingError.Context {
         var text = message
         switch node.content {
         case .scalar(let scalar): text += ", found '\(scalar)'"
         case .sequence: text += ", found a sequence"
         case .mapping: text += ", found a mapping"
         }
+        let error = underlyingError ?? YAMLError(.constructor, text, at: node.range?.start)
         if let range = node.range { text += " at \(range.start)" }
-        return text
+        return DecodingError.Context(codingPath: codingPath, debugDescription: text, underlyingError: error)
     }
 
-    func child(_ node: YAMLNode, key: any CodingKey) -> NodeDecoder {
-        NodeDecoder(node: node, codingPath: codingPath + [key], context: context)
+    /// The decoder of an entry or element of this decoder's container, whose path is `containerPath`.
+    func child(_ node: YAMLNode, in containerPath: [any CodingKey], at last: LazyCodingPath.Last) -> NodeDecoder {
+        NodeDecoder(node: node, path: LazyCodingPath(parent: containerPath, last: last), context: context)
     }
 
     func decodeValue<T: Decodable>(_ type: T.Type) throws -> T {
@@ -122,7 +173,7 @@ struct NodeDecoder: Decoder {
             do {
                 return try YAMLValue(node, options: context.options) as! T
             } catch {
-                throw corrupted(error.message)
+                throw corrupted(error.message, underlyingError: error)
             }
         case is YAMLTimestamp.Type:
             guard let text = node.scalar, let timestamp = YAMLTimestamp(text) else {
@@ -221,19 +272,20 @@ extension NodeDecoder: SingleValueDecodingContainer {
 
 struct KeyedNodeContainer<Key: CodingKey>: KeyedDecodingContainerProtocol {
     let decoder: NodeDecoder
+    let codingPath: [any CodingKey]
     /// The entries by key text, merge keys applied, in document order.
     let entries: OrderedDictionary<String, YAMLNode>
 
-    var codingPath: [any CodingKey] { decoder.codingPath }
     var allKeys: [Key] { entries.keys.compactMap { Key(stringValue: $0) } }
 
-    init(pairs: [YAMLNode.Pair], decoder: NodeDecoder) throws {
+    init(pairs: [YAMLNode.Pair], decoder: NodeDecoder, codingPath: [any CodingKey]) throws {
         self.decoder = decoder
-        entries = try Self.flatten(pairs, decoder: decoder)
+        self.codingPath = codingPath
+        entries = try Self.flatten(pairs, decoder: decoder, codingPath: codingPath)
     }
 
     private static func flatten(
-        _ pairs: [YAMLNode.Pair], decoder: NodeDecoder
+        _ pairs: [YAMLNode.Pair], decoder: NodeDecoder, codingPath: [any CodingKey]
     ) throws
         -> OrderedDictionary<String, YAMLNode>
     {
@@ -246,15 +298,16 @@ struct KeyedNodeContainer<Key: CodingKey>: KeyedDecodingContainerProtocol {
                 case .mapping: sources = [pair.value]
                 case .sequence(let elements): sources = elements
                 case .scalar:
-                    throw decoder.child(pair.value, key: AnyCodingKey("<<"))
+                    throw decoder.child(pair.value, in: codingPath, at: .key(AnyCodingKey("<<")))
                         .corrupted("expected a mapping or a sequence of mappings to merge")
                 }
                 for source in sources {
                     guard case .mapping(let sourcePairs) = source.content else {
-                        throw decoder.child(source, key: AnyCodingKey("<<"))
+                        throw decoder.child(source, in: codingPath, at: .key(AnyCodingKey("<<")))
                             .corrupted("expected a mapping to merge")
                     }
-                    for (key, value) in try flatten(sourcePairs, decoder: decoder) where merged[key] == nil {
+                    for (key, value) in try flatten(sourcePairs, decoder: decoder, codingPath: codingPath)
+                    where merged[key] == nil {
                         merged[key] = value
                     }
                 }
@@ -264,7 +317,8 @@ struct KeyedNodeContainer<Key: CodingKey>: KeyedDecodingContainerProtocol {
             if own[key] != nil {
                 switch decoder.context.options.duplicateKeys {
                 case .error:
-                    throw decoder.child(pair.key, key: AnyCodingKey(key)).corrupted("duplicate key '\(key)'")
+                    throw decoder.child(pair.key, in: codingPath, at: .key(AnyCodingKey(key)))
+                        .corrupted("duplicate key '\(key)'")
                 case .keepFirst: continue
                 case .keepLast: break
                 }
@@ -280,22 +334,24 @@ struct KeyedNodeContainer<Key: CodingKey>: KeyedDecodingContainerProtocol {
 
     private func node(_ key: Key) throws -> YAMLNode {
         guard let node = entries[key.stringValue] else {
+            let message = "no value for key '\(key.stringValue)'"
+            let location = decoder.node.range?.start
             throw DecodingError.keyNotFound(
                 key,
                 DecodingError.Context(
                     codingPath: codingPath,
-                    debugDescription: "no value for key '\(key.stringValue)'"
-                        + (decoder.node.range.map { " in the mapping at \($0.start)" } ?? "")))
+                    debugDescription: message + (location.map { " in the mapping at \($0)" } ?? ""),
+                    underlyingError: YAMLError(.constructor, message + " in the mapping", at: location)))
         }
         return node
     }
 
     func decodeNil(forKey key: Key) throws -> Bool {
-        decoder.child(try node(key), key: key).decodeNil()
+        child(try node(key), key).decodeNil()
     }
 
     func decode<T: Decodable>(_ type: T.Type, forKey key: Key) throws -> T {
-        try decoder.child(try node(key), key: key).decodeValue(type)
+        try child(try node(key), key).decodeValue(type)
     }
 
     func nestedContainer<NestedKey: CodingKey>(
@@ -303,19 +359,23 @@ struct KeyedNodeContainer<Key: CodingKey>: KeyedDecodingContainerProtocol {
     ) throws
         -> KeyedDecodingContainer<NestedKey>
     {
-        try decoder.child(try node(key), key: key).container(keyedBy: type)
+        try child(try node(key), key).container(keyedBy: type)
     }
 
     func nestedUnkeyedContainer(forKey key: Key) throws -> any UnkeyedDecodingContainer {
-        try decoder.child(try node(key), key: key).unkeyedContainer()
+        try child(try node(key), key).unkeyedContainer()
     }
 
     func superDecoder() throws -> any Decoder {
-        decoder.child(entries["super"] ?? YAMLNode("", tag: .null), key: AnyCodingKey.superKey)
+        child(entries["super"] ?? YAMLNode("", tag: .null), AnyCodingKey.superKey)
     }
 
     func superDecoder(forKey key: Key) throws -> any Decoder {
-        decoder.child(entries[key.stringValue] ?? YAMLNode("", tag: .null), key: key)
+        child(entries[key.stringValue] ?? YAMLNode("", tag: .null), key)
+    }
+
+    private func child(_ node: YAMLNode, _ key: any CodingKey) -> NodeDecoder {
+        decoder.child(node, in: codingPath, at: .key(key))
     }
 }
 
@@ -324,14 +384,15 @@ struct KeyedNodeContainer<Key: CodingKey>: KeyedDecodingContainerProtocol {
 struct UnkeyedNodeContainer: UnkeyedDecodingContainer {
     let elements: [YAMLNode]
     let decoder: NodeDecoder
+    let codingPath: [any CodingKey]
     private(set) var currentIndex = 0
 
-    init(elements: [YAMLNode], decoder: NodeDecoder) {
+    init(elements: [YAMLNode], decoder: NodeDecoder, codingPath: [any CodingKey]) {
         self.elements = elements
         self.decoder = decoder
+        self.codingPath = codingPath
     }
 
-    var codingPath: [any CodingKey] { decoder.codingPath }
     var count: Int? { elements.count }
     var isAtEnd: Bool { currentIndex >= elements.count }
 
@@ -341,15 +402,18 @@ struct UnkeyedNodeContainer: UnkeyedDecodingContainer {
                 type,
                 DecodingError.Context(
                     codingPath: codingPath + [AnyCodingKey(currentIndex)],
-                    debugDescription: "the sequence has only \(elements.count) elements"))
+                    debugDescription: "the sequence has only \(elements.count) elements",
+                    underlyingError: YAMLError(
+                        .constructor, "the sequence has only \(elements.count) elements",
+                        at: decoder.node.range?.start)))
         }
         defer { currentIndex += 1 }
-        return decoder.child(elements[currentIndex], key: AnyCodingKey(currentIndex))
+        return decoder.child(elements[currentIndex], in: codingPath, at: .index(currentIndex))
     }
 
     mutating func decodeNil() throws -> Bool {
         guard !isAtEnd else { return false }
-        if decoder.child(elements[currentIndex], key: AnyCodingKey(currentIndex)).decodeNil() {
+        if decoder.child(elements[currentIndex], in: codingPath, at: .index(currentIndex)).decodeNil() {
             currentIndex += 1
             return true
         }
@@ -387,10 +451,21 @@ struct UnkeyedNodeContainer: UnkeyedDecodingContainer {
 ///
 /// Properties are written in the order `encode(to:)` encodes them (declaration order for synthesized
 /// conformances). Strings that would read back as another type are quoted. ``YAMLValue``, ``YAMLNode`` and
-/// ``YAMLTimestamp`` properties encode as themselves.
+/// ``YAMLTimestamp`` properties encode as themselves. A `nil` optional property is left out unless
+/// ``nilEncoding`` is ``NilEncoding/null``.
 public struct YAMLEncoder: Sendable {
+    /// What an optional property that is `nil` becomes.
+    public enum NilEncoding: Hashable, Sendable {
+        /// The key is left out, as synthesized conformances do through `encodeIfPresent`.
+        case omit
+        /// The key is written with a `null` value.
+        case null
+    }
+
     public var options: YAMLEmitter.Options
     public var userInfo: [CodingUserInfoKey: any Sendable]
+    /// What an optional property that is `nil` becomes: left out (the default) or written as `null`.
+    public var nilEncoding: NilEncoding = .omit
 
     public init(options: YAMLEmitter.Options = .default, userInfo: [CodingUserInfoKey: any Sendable] = [:]) {
         self.options = options
@@ -404,10 +479,11 @@ public struct YAMLEncoder: Sendable {
 
     /// The node `value` encodes to.
     public func encodeNode<T: Encodable>(_ value: T) throws -> YAMLNode {
-        let root = EncodingBox()
-        let encoder = NodeEncoder(box: root, codingPath: [], userInfo: userInfo, options: options)
+        let arena = EncodingArena(userInfo: userInfo, options: options)
+        arena.writesNil = nilEncoding == .null
+        let encoder = NodeEncoder(arena: arena, slot: EncodingArena.root, path: LazyCodingPath(parent: [], last: .none))
         try encoder.encodeValue(value)
-        guard let node = root.node else {
+        guard let node = arena.node(at: EncodingArena.root) else {
             throw EncodingError.invalidValue(
                 value, EncodingError.Context(codingPath: [], debugDescription: "\(T.self) did not encode any value"))
         }
@@ -415,113 +491,293 @@ public struct YAMLEncoder: Sendable {
     }
 }
 
-/// A node under construction: containers write into it after it has been handed to its parent.
-final class EncodingBox {
-    enum Content {
+/// The tree one ``YAMLEncoder/encodeNode(_:)`` call builds, shared by all its encoders and containers. Codable's
+/// containers outlive the calls that create them and write into their parent afterwards, so each refers to its node's
+/// slot by index: one object for the whole tree instead of one per value. An entry or element that encodes as a single
+/// node is stored in place; only a nested container takes a slot.
+final class EncodingArena {
+    enum Member {
         case node(YAMLNode)
-        case sequence([EncodingBox])
-        case mapping(OrderedDictionary<String, EncodingBox>)
+        case slot(Int)
     }
 
-    var content: Content?
+    enum Slot {
+        case empty
+        case node(YAMLNode)
+        case sequence([Member])
+        case mapping(OrderedDictionary<String, Member>)
+    }
 
-    var node: YAMLNode? {
-        switch content {
-        case nil: nil
+    static let root = 0
+    static let initialCapacity = 8
+    let userInfo: [CodingUserInfoKey: Any]
+    let options: YAMLEmitter.Options
+    /// Whether `encodeIfPresent` writes a `nil` as a null rather than leaving the key out.
+    var writesNil = false
+    private var slots: [Slot] = [.empty]
+
+    init(userInfo: [CodingUserInfoKey: Any], options: YAMLEmitter.Options) {
+        self.userInfo = userInfo
+        self.options = options
+    }
+
+    func makeSlot() -> Int {
+        slots.append(.empty)
+        return slots.count - 1
+    }
+
+    func set(_ node: YAMLNode, at slot: Int) { slots[slot] = .node(node) }
+
+    /// Makes `slot` a mapping unless it is one: a type may ask for its keyed container more than once.
+    func makeMapping(at slot: Int) {
+        if case .mapping = slots[slot] { return }
+        // Most mappings have a few entries: room for them up front spares growing the storage one entry at a time.
+        var entries = OrderedDictionary<String, Member>()
+        entries.reserveCapacity(Self.initialCapacity)
+        slots[slot] = .mapping(entries)
+    }
+
+    /// Makes `slot` a sequence unless it is one.
+    func makeSequence(at slot: Int) {
+        if case .sequence = slots[slot] { return }
+        var elements: [Member] = []
+        elements.reserveCapacity(Self.initialCapacity)
+        slots[slot] = .sequence(elements)
+    }
+
+    /// Sets the entry `key` of the mapping in `slot`; a key encoded again keeps its first place.
+    func setEntry(_ member: Member, forKey key: String, in slot: Int) {
+        guard case .mapping(var entries) = slots[slot] else { return }
+        slots[slot] = .empty  // Leaves `entries` uniquely referenced, so it grows in place.
+        entries[key] = member
+        slots[slot] = .mapping(entries)
+    }
+
+    /// The slot of the entry `key` of the mapping in `slot`, for an encoder or a container to write into: the entry's
+    /// own when it has one, so that a key encoded again writes into the same node, else a new one, holding the entry's
+    /// node if it has one. A slot that is not a mapping gets a slot no one reads, as writes to it are lost.
+    func slot(forKey key: String, in slot: Int) -> (slot: Int, isNew: Bool) {
+        guard case .mapping(let entries) = slots[slot] else { return (makeSlot(), true) }
+        let existing = entries[key]
+        if case .slot(let reused)? = existing { return (reused, false) }
+        let new = makeSlot()
+        if case .node(let node)? = existing { slots[new] = .node(node) }
+        setEntry(.slot(new), forKey: key, in: slot)
+        return (new, true)
+    }
+
+    /// Appends `member` to the sequence in `slot`.
+    func append(_ member: Member, to slot: Int) {
+        guard case .sequence(var elements) = slots[slot] else { return }
+        slots[slot] = .empty
+        elements.append(member)
+        slots[slot] = .sequence(elements)
+    }
+
+    /// A new slot appended to the sequence in `slot`, or one no one reads when `slot` is not a sequence.
+    func appendSlot(to slot: Int) -> Int {
+        let new = makeSlot()
+        append(.slot(new), to: slot)
+        return new
+    }
+
+    func count(of slot: Int) -> Int {
+        if case .sequence(let elements) = slots[slot] { return elements.count }
+        return 0
+    }
+
+    /// Stores the node of a finished child slot in its parent's entry `key` in place of the slot.
+    func collapse(_ child: Int, forKey key: String, in slot: Int) {
+        if case .node(let node) = slots[child] { setEntry(.node(node), forKey: key, in: slot) }
+    }
+
+    /// Stores the node of a finished child slot in its parent's element `index` in place of the slot.
+    func collapse(_ child: Int, at index: Int, in slot: Int) {
+        guard case .node(let node) = slots[child], case .sequence(var elements) = slots[slot],
+            elements.indices.contains(index)
+        else { return }
+        slots[slot] = .empty
+        elements[index] = .node(node)
+        slots[slot] = .sequence(elements)
+    }
+
+    /// The node `slot` holds; `nil` when nothing was encoded into it.
+    func node(at slot: Int) -> YAMLNode? {
+        switch slots[slot] {
+        case .empty: nil
         case .node(let node): node
-        case .sequence(let boxes):
-            YAMLNode(sequence: boxes.map { $0.node ?? YAMLNode("null", tag: .null) })
-        case .mapping(let boxes):
-            YAMLNode(
-                mapping: boxes.map { YAMLNode.Pair(YAMLNode($0.key), $0.value.node ?? YAMLNode("null", tag: .null)) })
+        case .sequence(let elements): YAMLNode(sequence: elements.map(node))
+        case .mapping(let entries):
+            YAMLNode(mapping: entries.map { YAMLNode.Pair(YAMLNode($0.key), node($0.value)) })
+        }
+    }
+
+    private func node(_ member: Member) -> YAMLNode {
+        switch member {
+        case .node(let node): node
+        case .slot(let slot): node(at: slot) ?? YAMLNode("null", tag: .null)
         }
     }
 }
 
 struct NodeEncoder: Encoder, SingleValueEncodingContainer {
-    let box: EncodingBox
-    let codingPath: [any CodingKey]
-    let userInfo: [CodingUserInfoKey: Any]
-    let options: YAMLEmitter.Options
+    let arena: EncodingArena
+    let slot: Int
+    let path: LazyCodingPath
 
-    init(
-        box: EncodingBox, codingPath: [any CodingKey], userInfo: [CodingUserInfoKey: Any], options: YAMLEmitter.Options
-    ) {
-        self.box = box
-        self.codingPath = codingPath
-        self.userInfo = userInfo
-        self.options = options
-    }
+    var codingPath: [any CodingKey] { path.resolved }
+    var userInfo: [CodingUserInfoKey: Any] { arena.userInfo }
+    var options: YAMLEmitter.Options { arena.options }
 
-    func child(_ box: EncodingBox, key: any CodingKey) -> NodeEncoder {
-        NodeEncoder(box: box, codingPath: codingPath + [key], userInfo: userInfo, options: options)
+    /// The encoder of `slot`, an entry or element of this encoder's container, whose path is `containerPath`.
+    func child(slot: Int, in containerPath: [any CodingKey], at last: LazyCodingPath.Last) -> NodeEncoder {
+        NodeEncoder(arena: arena, slot: slot, path: LazyCodingPath(parent: containerPath, last: last))
     }
 
     func container<Key: CodingKey>(keyedBy type: Key.Type) -> KeyedEncodingContainer<Key> {
-        if case .mapping = box.content {} else { box.content = .mapping([:]) }
-        return KeyedEncodingContainer(KeyedNodeEncoder<Key>(encoder: self))
+        arena.makeMapping(at: slot)
+        return KeyedEncodingContainer(KeyedNodeEncoder<Key>(encoder: self, codingPath: codingPath))
     }
 
     func unkeyedContainer() -> any UnkeyedEncodingContainer {
-        if case .sequence = box.content {} else { box.content = .sequence([]) }
-        return UnkeyedNodeEncoder(encoder: self)
+        arena.makeSequence(at: slot)
+        return UnkeyedNodeEncoder(encoder: self, codingPath: codingPath)
     }
 
     func singleValueContainer() -> any SingleValueEncodingContainer { self }
 
     func encodeValue<T: Encodable>(_ value: T) throws {
-        switch value {
-        case let node as YAMLNode: box.content = .node(node)
-        case let value as YAMLValue: box.content = .node(YAMLEmitter(options: options).represent(value))
-        case let timestamp as YAMLTimestamp:
-            box.content = .node(YAMLNode(timestamp.description, tag: .timestamp))
-        default: try value.encode(to: self)
+        // Comparing metatypes is cheaper than casting each value, and these types are structs: no subclass to miss.
+        if T.self == YAMLNode.self {
+            arena.set(value as! YAMLNode, at: slot)
+        } else if T.self == YAMLValue.self {
+            arena.set(YAMLEmitter(options: options).represent(value as! YAMLValue), at: slot)
+        } else if T.self == YAMLTimestamp.self {
+            arena.set(YAMLNode((value as! YAMLTimestamp).description, tag: .timestamp), at: slot)
+        } else {
+            try value.encode(to: self)
         }
     }
 
-    private func set(_ text: String, _ tag: YAMLTag) { box.content = .node(YAMLNode(text, tag: tag)) }
-
-    func encodeNil() throws { set("null", .null) }
-    func encode(_ value: Bool) throws { set(value ? "true" : "false", .bool) }
-    func encode(_ value: String) throws { set(value, .str) }
-    func encode(_ value: Double) throws { set(YAMLEmitter.text(of: value), .float) }
-    func encode(_ value: Float) throws {
+    // The node of each scalar, shared with the containers, which store scalars in place.
+    static func node(_ value: Bool) -> YAMLNode { YAMLNode(value ? "true" : "false", tag: .bool) }
+    static func node(_ value: String) -> YAMLNode { YAMLNode(value, tag: .str) }
+    static func node(_ value: Double) -> YAMLNode { YAMLNode(YAMLEmitter.text(of: value), tag: .float) }
+    static func node(_ value: Float) -> YAMLNode {
         // Through the shortest `Float` text, so that 0.1 stays 0.1 rather than 0.10000000149011612.
-        set(
+        YAMLNode(
             value.isFinite
                 ? YAMLEmitter.text(of: Double(String(value)) ?? Double(value)) : YAMLEmitter.text(of: Double(value)),
-            .float)
+            tag: .float)
     }
-    func encode(_ value: Int) throws { set(String(value), .int) }
-    func encode(_ value: Int8) throws { set(String(value), .int) }
-    func encode(_ value: Int16) throws { set(String(value), .int) }
-    func encode(_ value: Int32) throws { set(String(value), .int) }
-    func encode(_ value: Int64) throws { set(String(value), .int) }
-    func encode(_ value: UInt) throws { set(String(value), .int) }
-    func encode(_ value: UInt8) throws { set(String(value), .int) }
-    func encode(_ value: UInt16) throws { set(String(value), .int) }
-    func encode(_ value: UInt32) throws { set(String(value), .int) }
-    func encode(_ value: UInt64) throws { set(String(value), .int) }
+    static func node(_ value: some FixedWidthInteger) -> YAMLNode { YAMLNode(String(value), tag: .int) }
+    static let null = YAMLNode("null", tag: .null)
+
+    func encodeNil() throws { arena.set(Self.null, at: slot) }
+    func encode(_ value: Bool) throws { arena.set(Self.node(value), at: slot) }
+    func encode(_ value: String) throws { arena.set(Self.node(value), at: slot) }
+    func encode(_ value: Double) throws { arena.set(Self.node(value), at: slot) }
+    func encode(_ value: Float) throws { arena.set(Self.node(value), at: slot) }
+    func encode(_ value: Int) throws { arena.set(Self.node(value), at: slot) }
+    func encode(_ value: Int8) throws { arena.set(Self.node(value), at: slot) }
+    func encode(_ value: Int16) throws { arena.set(Self.node(value), at: slot) }
+    func encode(_ value: Int32) throws { arena.set(Self.node(value), at: slot) }
+    func encode(_ value: Int64) throws { arena.set(Self.node(value), at: slot) }
+    func encode(_ value: UInt) throws { arena.set(Self.node(value), at: slot) }
+    func encode(_ value: UInt8) throws { arena.set(Self.node(value), at: slot) }
+    func encode(_ value: UInt16) throws { arena.set(Self.node(value), at: slot) }
+    func encode(_ value: UInt32) throws { arena.set(Self.node(value), at: slot) }
+    func encode(_ value: UInt64) throws { arena.set(Self.node(value), at: slot) }
     func encode<T: Encodable>(_ value: T) throws { try encodeValue(value) }
 }
 
 struct KeyedNodeEncoder<Key: CodingKey>: KeyedEncodingContainerProtocol {
     let encoder: NodeEncoder
-    var codingPath: [any CodingKey] { encoder.codingPath }
+    let codingPath: [any CodingKey]
+    var arena: EncodingArena { encoder.arena }
 
-    private func box(for key: any CodingKey) -> EncodingBox {
-        guard case .mapping(var boxes) = encoder.box.content else { return EncodingBox() }
-        if let existing = boxes[key.stringValue] { return existing }
-        let box = EncodingBox()
-        boxes[key.stringValue] = box
-        encoder.box.content = .mapping(boxes)
-        return box
+    /// The encoder of the entry `key`, for a container or an encoder the caller keeps.
+    private func child(_ key: any CodingKey) -> NodeEncoder {
+        encoder.child(slot: arena.slot(forKey: key.stringValue, in: encoder.slot).slot, in: codingPath, at: .key(key))
     }
 
-    private func child(_ key: any CodingKey) -> NodeEncoder { encoder.child(box(for: key), key: key) }
+    private func set(_ node: YAMLNode, _ key: Key) {
+        arena.setEntry(.node(node), forKey: key.stringValue, in: encoder.slot)
+    }
 
-    func encodeNil(forKey key: Key) throws { try child(key).encodeNil() }
-    func encode<T: Encodable>(_ value: T, forKey key: Key) throws { try child(key).encodeValue(value) }
+    func encodeNil(forKey key: Key) throws { set(NodeEncoder.null, key) }
+    func encode(_ value: Bool, forKey key: Key) throws { set(NodeEncoder.node(value), key) }
+    func encode(_ value: String, forKey key: Key) throws { set(NodeEncoder.node(value), key) }
+    func encode(_ value: Double, forKey key: Key) throws { set(NodeEncoder.node(value), key) }
+    func encode(_ value: Float, forKey key: Key) throws { set(NodeEncoder.node(value), key) }
+    func encode(_ value: Int, forKey key: Key) throws { set(NodeEncoder.node(value), key) }
+    func encode(_ value: Int8, forKey key: Key) throws { set(NodeEncoder.node(value), key) }
+    func encode(_ value: Int16, forKey key: Key) throws { set(NodeEncoder.node(value), key) }
+    func encode(_ value: Int32, forKey key: Key) throws { set(NodeEncoder.node(value), key) }
+    func encode(_ value: Int64, forKey key: Key) throws { set(NodeEncoder.node(value), key) }
+    func encode(_ value: UInt, forKey key: Key) throws { set(NodeEncoder.node(value), key) }
+    func encode(_ value: UInt8, forKey key: Key) throws { set(NodeEncoder.node(value), key) }
+    func encode(_ value: UInt16, forKey key: Key) throws { set(NodeEncoder.node(value), key) }
+    func encode(_ value: UInt32, forKey key: Key) throws { set(NodeEncoder.node(value), key) }
+    func encode(_ value: UInt64, forKey key: Key) throws { set(NodeEncoder.node(value), key) }
+
+    func encode<T: Encodable>(_ value: T, forKey key: Key) throws {
+        let (slot, isNew) = arena.slot(forKey: key.stringValue, in: encoder.slot)
+        try encoder.child(slot: slot, in: codingPath, at: .key(key)).encodeValue(value)
+        if isNew { arena.collapse(slot, forKey: key.stringValue, in: encoder.slot) }
+    }
+
+    // `encodeIfPresent`, which synthesized conformances call for optional properties: a concrete overload for each type
+    // with one in the protocol, so a present value takes the same path as with the default implementation.
+    private func absent(_ key: Key) {
+        if arena.writesNil { set(NodeEncoder.null, key) }
+    }
+
+    func encodeIfPresent(_ value: Bool?, forKey key: Key) throws {
+        if let value { try encode(value, forKey: key) } else { absent(key) }
+    }
+    func encodeIfPresent(_ value: String?, forKey key: Key) throws {
+        if let value { try encode(value, forKey: key) } else { absent(key) }
+    }
+    func encodeIfPresent(_ value: Double?, forKey key: Key) throws {
+        if let value { try encode(value, forKey: key) } else { absent(key) }
+    }
+    func encodeIfPresent(_ value: Float?, forKey key: Key) throws {
+        if let value { try encode(value, forKey: key) } else { absent(key) }
+    }
+    func encodeIfPresent(_ value: Int?, forKey key: Key) throws {
+        if let value { try encode(value, forKey: key) } else { absent(key) }
+    }
+    func encodeIfPresent(_ value: Int8?, forKey key: Key) throws {
+        if let value { try encode(value, forKey: key) } else { absent(key) }
+    }
+    func encodeIfPresent(_ value: Int16?, forKey key: Key) throws {
+        if let value { try encode(value, forKey: key) } else { absent(key) }
+    }
+    func encodeIfPresent(_ value: Int32?, forKey key: Key) throws {
+        if let value { try encode(value, forKey: key) } else { absent(key) }
+    }
+    func encodeIfPresent(_ value: Int64?, forKey key: Key) throws {
+        if let value { try encode(value, forKey: key) } else { absent(key) }
+    }
+    func encodeIfPresent(_ value: UInt?, forKey key: Key) throws {
+        if let value { try encode(value, forKey: key) } else { absent(key) }
+    }
+    func encodeIfPresent(_ value: UInt8?, forKey key: Key) throws {
+        if let value { try encode(value, forKey: key) } else { absent(key) }
+    }
+    func encodeIfPresent(_ value: UInt16?, forKey key: Key) throws {
+        if let value { try encode(value, forKey: key) } else { absent(key) }
+    }
+    func encodeIfPresent(_ value: UInt32?, forKey key: Key) throws {
+        if let value { try encode(value, forKey: key) } else { absent(key) }
+    }
+    func encodeIfPresent(_ value: UInt64?, forKey key: Key) throws {
+        if let value { try encode(value, forKey: key) } else { absent(key) }
+    }
+    func encodeIfPresent<T: Encodable>(_ value: T?, forKey key: Key) throws {
+        if let value { try encode(value, forKey: key) } else { absent(key) }
+    }
 
     func nestedContainer<NestedKey: CodingKey>(
         keyedBy keyType: NestedKey.Type, forKey key: Key
@@ -541,25 +797,41 @@ struct KeyedNodeEncoder<Key: CodingKey>: KeyedEncodingContainerProtocol {
 
 struct UnkeyedNodeEncoder: UnkeyedEncodingContainer {
     let encoder: NodeEncoder
-    var codingPath: [any CodingKey] { encoder.codingPath }
+    let codingPath: [any CodingKey]
+    var arena: EncodingArena { encoder.arena }
 
-    var count: Int {
-        if case .sequence(let boxes) = encoder.box.content { return boxes.count }
-        return 0
-    }
+    var count: Int { arena.count(of: encoder.slot) }
 
+    /// The encoder of a new element, for a container or an encoder the caller keeps.
     private func next() -> NodeEncoder {
-        let box = EncodingBox()
         let index = count
-        if case .sequence(var boxes) = encoder.box.content {
-            boxes.append(box)
-            encoder.box.content = .sequence(boxes)
-        }
-        return encoder.child(box, key: AnyCodingKey(index))
+        return encoder.child(slot: arena.appendSlot(to: encoder.slot), in: codingPath, at: .index(index))
     }
 
-    func encodeNil() throws { try next().encodeNil() }
-    func encode<T: Encodable>(_ value: T) throws { try next().encodeValue(value) }
+    private func append(_ node: YAMLNode) { arena.append(.node(node), to: encoder.slot) }
+
+    func encodeNil() throws { append(NodeEncoder.null) }
+    func encode(_ value: Bool) throws { append(NodeEncoder.node(value)) }
+    func encode(_ value: String) throws { append(NodeEncoder.node(value)) }
+    func encode(_ value: Double) throws { append(NodeEncoder.node(value)) }
+    func encode(_ value: Float) throws { append(NodeEncoder.node(value)) }
+    func encode(_ value: Int) throws { append(NodeEncoder.node(value)) }
+    func encode(_ value: Int8) throws { append(NodeEncoder.node(value)) }
+    func encode(_ value: Int16) throws { append(NodeEncoder.node(value)) }
+    func encode(_ value: Int32) throws { append(NodeEncoder.node(value)) }
+    func encode(_ value: Int64) throws { append(NodeEncoder.node(value)) }
+    func encode(_ value: UInt) throws { append(NodeEncoder.node(value)) }
+    func encode(_ value: UInt8) throws { append(NodeEncoder.node(value)) }
+    func encode(_ value: UInt16) throws { append(NodeEncoder.node(value)) }
+    func encode(_ value: UInt32) throws { append(NodeEncoder.node(value)) }
+    func encode(_ value: UInt64) throws { append(NodeEncoder.node(value)) }
+
+    func encode<T: Encodable>(_ value: T) throws {
+        let index = count
+        let child = next()
+        try child.encodeValue(value)
+        arena.collapse(child.slot, at: index, in: encoder.slot)
+    }
 
     func nestedContainer<NestedKey: CodingKey>(keyedBy keyType: NestedKey.Type) -> KeyedEncodingContainer<NestedKey> {
         next().container(keyedBy: keyType)

@@ -97,6 +97,89 @@ private struct Person: Codable, Equatable {
         }
     }
 
+    @Test func decodersReportTheirCodingPath() throws {
+        // Given a type that records the path of each level, nested under a key and an index
+        struct PathRecorder: Decodable {
+            let paths: [String]
+            init(from decoder: any Decoder) throws {
+                var paths = [describe(decoder.codingPath)]
+                var sequence = try decoder.unkeyedContainer()
+                paths.append(describe(sequence.codingPath))
+                let mapping = try sequence.nestedContainer(keyedBy: Key.self)
+                paths.append(describe(mapping.codingPath))
+                paths.append(describe(try mapping.superDecoder(forKey: Key(stringValue: "leaf")).codingPath))
+                self.paths = paths
+            }
+        }
+        struct Outer: Decodable { let items: [PathRecorder] }
+
+        // When it is decoded
+        let outer = try YAMLDecoder().decode(Outer.self, from: "items:\n  - [{leaf: 1}]\n  - [{leaf: 2}]")
+
+        // Then each level sees the path down to it
+        #expect(outer.items[1].paths == ["items/1", "items/1", "items/1/0", "items/1/0/leaf"])
+    }
+
+    @Test func errorsReportTheCodingPath() throws {
+        // Given a fault deep inside sequences and mappings
+        struct Review: Decodable { let stars: Int }
+        struct Book: Decodable { let reviews: [Review] }
+
+        // When it is decoded
+        let error = try #require(throws: DecodingError.self) {
+            try YAMLDecoder().decode([Book].self, from: "- reviews: [{stars: 5}, {stars: many}]")
+        }
+
+        // Then the error carries the path to the fault
+        guard case .typeMismatch(_, let context) = error else {
+            Issue.record("\(error)")
+            return
+        }
+        #expect(describe(context.codingPath) == "0/reviews/1/stars")
+    }
+
+    @Test func nilPropertiesAreLeftOutUnlessAskedFor() throws {
+        // Given a model with absent optionals, one of them a nested type
+        let address = Address(street: "1 Analytical Way", zip: nil)
+        struct Wrapper: Encodable {
+            var address: Address?
+            var count: Int?
+        }
+
+        // Then the default leaves them out, and `.null` writes them as nulls
+        #expect(try YAMLEncoder().encode(address) == "street: 1 Analytical Way\n")
+        var encoder = YAMLEncoder()
+        encoder.nilEncoding = .null
+        #expect(try encoder.encode(address) == "street: 1 Analytical Way\nzip: null\n")
+        #expect(try encoder.encode(Wrapper()) == "address: null\ncount: null\n")
+        #expect(try encoder.encode(Wrapper(address: address, count: 2)).contains("count: 2"))
+    }
+
+    @Test func errorsCarryTheirSourceLocation() throws {
+        // Given a scalar of the wrong type, a missing key and a short sequence
+        let mismatch = try #require(throws: DecodingError.self) {
+            try YAMLDecoder().decode(Address.self, from: "street: x\nzip: nope")
+        }
+        let missing = try #require(throws: DecodingError.self) {
+            try YAMLDecoder().decode([Address].self, from: "- street: x\n- zip: 1")
+        }
+
+        // Then each carries a YAMLError with the location of the node at fault
+        guard case .typeMismatch(_, let mismatchContext) = mismatch, case .keyNotFound(_, let missingContext) = missing
+        else {
+            Issue.record("\(mismatch), \(missing)")
+            return
+        }
+        let wrongType = try #require(mismatchContext.underlyingError as? YAMLError)
+        #expect(wrongType.kind == .constructor)
+        #expect(wrongType.location?.line == 2)
+        #expect(wrongType.location?.column == 6)
+        #expect(wrongType.message.contains("'nope'"))
+        let noKey = try #require(missingContext.underlyingError as? YAMLError)
+        #expect(noKey.location?.line == 2)
+        #expect(noKey.location?.column == 3)
+    }
+
     @Test func decodesYAMLValueAndNode() throws {
         let value = try YAMLDecoder().decode(YAMLValue.self, from: "a: [1, 2.5, null]")
         #expect(value == ["a": [1, 2.5, nil]])
@@ -207,4 +290,16 @@ private enum Number: Decodable, Equatable {
             self = .double(try container.decode(Double.self))
         }
     }
+}
+
+/// A coding path as text, `0/reviews/1/stars`.
+private func describe(_ path: [any CodingKey]) -> String {
+    path.map { $0.intValue.map(String.init) ?? $0.stringValue }.joined(separator: "/")
+}
+
+private struct Key: CodingKey {
+    var stringValue: String
+    var intValue: Int? { nil }
+    init(stringValue: String) { self.stringValue = stringValue }
+    init?(intValue: Int) { nil }
 }

@@ -81,6 +81,7 @@ let text = try YAMLEncoder().encode(service)
 
 `YAMLValue`, `YAMLNode` and `YAMLTimestamp` properties decode as-is; `[UInt8]` also decodes from `!!binary`.
 Strings that would read back as another type (`"true"`, `"1.0"`, `"yes"`) are quoted on encoding.
+A `nil` optional property is left out; set `nilEncoding = .null` on the encoder to write it as `null`.
 
 ### Nodes, anchors and locations
 
@@ -167,6 +168,9 @@ b: 3
 ^
 ```
 
+`YAMLDecoder` throws `DecodingError`s; their context's `underlyingError` is a `YAMLError` whose `location` points at
+the node at fault, so an editor can underline it.
+
 `YAMLLimits` bounds nesting depth (512) and alias expansion (1,000,000 nodes), so a "billion laughs" document fails
 with `.limitExceeded` instead of exhausting memory. Nesting up to the limit is safe on any thread, including the
 512 KiB threads of Swift concurrency and Dispatch: nothing recurses per level of nesting.
@@ -202,7 +206,8 @@ Yams' anchor and tag Codable strategies have no equivalent: work with `YAMLNode`
 ## Design
 
 `Input` (encoding detection) → `Scanner` (tokens, on UTF-8 bytes) → `YAMLParser` (events) → `Composer` (node graph)
-→ constructor (values). The emitter and the Codable bridge work on nodes. Composing, constructing, comparing, hashing
+→ constructor (values). The emitter and `YAMLEncoder` work on nodes; `YAMLDecoder` reads text from a flat array of
+the document's nodes instead, and composes only documents with aliases or merge keys. Composing, constructing, comparing, hashing
 and emitting walk nested collections with explicit stacks rather than recursion, so the nesting depth never depends on
 the size of the thread's stack; only your own `Codable` types recurse, through their `init(from:)` and
 `encode(to:)`. Parsing never crashes on hostile input and builds each `String` once.

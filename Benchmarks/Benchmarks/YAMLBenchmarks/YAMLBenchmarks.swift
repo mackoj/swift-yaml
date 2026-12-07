@@ -117,6 +117,33 @@ let benchmarks: @Sendable () -> Void = {
         blackHole(try Yams.serialize(node: yamsNode))
     }
 
+    // MARK: OrderedDictionary from another module
+
+    // What a consumer does with mappings: its calls to the generic `OrderedDictionary` run in this module, where they
+    // are specialized only if `OrderedDictionary` is `@inlinable`.
+    let bookMappings: [OrderedDictionary<YAMLValue, YAMLValue>] =
+        Fixtures.large["store"]?["book"]?.sequenceValue?.compactMap(\.mappingValue) ?? []
+    Benchmark("Read mapping entries from another module, large") { _ in
+        var total = 0.0
+        for book in bookMappings {
+            total += book["price"]?.doubleValue ?? 0
+            if book.contains(key: "isbn") { total += 1 }
+            for (key, value) in book where key == "available" { total += value.boolValue == true ? 1 : 0 }
+        }
+        blackHole(total)
+    }
+    Benchmark("Build mappings from another module, large") { _ in
+        var mappings: [OrderedDictionary<YAMLValue, YAMLValue>] = []
+        mappings.reserveCapacity(bookMappings.count)
+        for book in bookMappings {
+            var mapping = OrderedDictionary<YAMLValue, YAMLValue>()
+            for (key, value) in book { mapping[key] = value }
+            mapping["seen"] = true
+            mappings.append(mapping)
+        }
+        blackHole(mappings)
+    }
+
     // MARK: Codable
 
     Benchmark("Decode catalogue, large") { _ in
@@ -128,6 +155,10 @@ let benchmarks: @Sendable () -> Void = {
     let catalogue = try! YAML.YAMLDecoder().decode(Catalogue.self, from: Fixtures.largeText)
     Benchmark("Encode catalogue, large") { _ in
         blackHole(try YAML.YAMLEncoder().encode(catalogue))
+    }
+    // The encoder alone, without the emitter.
+    Benchmark("Encode catalogue to nodes, large") { _ in
+        blackHole(try YAML.YAMLEncoder().encodeNode(catalogue))
     }
     Benchmark("Yams: encode catalogue, large") { _ in
         blackHole(try Yams.YAMLEncoder().encode(catalogue))

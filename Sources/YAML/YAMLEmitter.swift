@@ -77,7 +77,7 @@ public struct YAMLEmitter: Hashable, Sendable {
         var writer = Writer(options: options)
         // Nodes made from values have valid anchors (none) and tags (escaped as needed), so this cannot fail.
         try? writer.document(YAMLDocument(root: represent(value)), first: true)
-        return writer.output
+        return writer.text
     }
 
     /// The YAML text of `values`, one document each.
@@ -86,7 +86,7 @@ public struct YAMLEmitter: Hashable, Sendable {
         for (index, value) in values.enumerated() {
             try? writer.document(YAMLDocument(root: represent(value)), first: index == 0)
         }
-        return writer.output
+        return writer.text
     }
 
     /// The YAML text of `node`, as a single document.
@@ -95,14 +95,14 @@ public struct YAMLEmitter: Hashable, Sendable {
     public func emit(_ node: YAMLNode) throws(YAMLError) -> String {
         var writer = Writer(options: options)
         try writer.document(YAMLDocument(root: node), first: true)
-        return writer.output
+        return writer.text
     }
 
     /// The YAML text of a stream of documents, with their directives.
     public func emit(_ documents: [YAMLDocument]) throws(YAMLError) -> String {
         var writer = Writer(options: options)
         for (index, document) in documents.enumerated() { try writer.document(document, first: index == 0) }
-        return writer.output
+        return writer.text
     }
 
     /// The node that represents `value`: strings, numbers, booleans and null become scalars with their standard tag
@@ -295,7 +295,9 @@ extension YAMLDocument {
 private struct Writer {
     let options: YAMLEmitter.Options
     let indentStep: Int
-    var output = ""
+    /// The UTF-8 text written so far.
+    var output: [UInt8] = []
+    /// The column, in Unicode scalars, after the last character written.
     var column = 0
     /// The last character written is whitespace, so the next token needs no separating space.
     var whitespace = true
@@ -312,22 +314,48 @@ private struct Writer {
     init(options: YAMLEmitter.Options) {
         self.options = options
         indentStep = min(max(options.indent, 2), 9)
+        output.reserveCapacity(1024)
     }
+
+    var text: String { String(decoding: output, as: UTF8.self) }
 
     // MARK: Low level
 
+    /// The number of Unicode scalars in `text`: the bytes that do not continue one.
+    static func scalarCount(_ text: some Sequence<UInt8>) -> Int {
+        var count = 0
+        for byte in text where byte & 0xC0 != 0x80 { count += 1 }
+        return count
+    }
+
     mutating func put(_ text: String) {
-        output += text
-        column += text.unicodeScalars.count
+        output.append(contentsOf: text.utf8)
+        column += Self.scalarCount(text.utf8)
     }
 
     mutating func put(_ scalar: Unicode.Scalar) {
-        output.unicodeScalars.append(scalar)
+        if scalar.isASCII {
+            output.append(UInt8(truncatingIfNeeded: scalar.value))
+        } else {
+            UTF8.encode(scalar) { output.append($0) }
+        }
         column += 1
     }
 
+    /// Writes one byte of UTF-8 text, counting a column at the start of each scalar.
+    mutating func put(byte: UInt8) {
+        output.append(byte)
+        if byte & 0xC0 != 0x80 { column += 1 }
+    }
+
+    mutating func putSpaces(_ count: Int) {
+        guard count > 0 else { return }
+        output.append(contentsOf: repeatElement(UInt8(ascii: " "), count: count))
+        column += count
+    }
+
     mutating func newline() {
-        output += options.lineBreak.rawValue
+        output.append(contentsOf: options.lineBreak.rawValue.utf8)
         column = 0
     }
 
@@ -343,7 +371,7 @@ private struct Writer {
 
     mutating func writeIndent(_ indent: Int) {
         if !indention || column > indent || (column == indent && !whitespace) { newline() }
-        if column < indent { put(String(repeating: " ", count: indent - column)) }
+        if column < indent { putSpaces(indent - column) }
         whitespace = true
         indention = true
     }
@@ -560,7 +588,7 @@ private struct Writer {
         switch key.content {
         case .scalar(let text):
             let analysis = ScalarAnalysis(text, allowUnicode: options.allowUnicode)
-            let length = text.unicodeScalars.count + (key.anchor?.count ?? 0) + tagText(key.tag).count
+            let length = Self.scalarCount(text.utf8) + (key.anchor?.count ?? 0) + tagText(key.tag).count
             return !analysis.multiline && length <= 128
         case .sequence(let elements): return elements.isEmpty
         case .mapping(let pairs): return pairs.isEmpty
@@ -664,34 +692,51 @@ private struct Writer {
 
     private mutating func writePlain(_ text: String, indent: Int, allowBreaks: Bool) {
         if !whitespace && !text.isEmpty { put(" ") }
-        let scalars = Array(text.unicodeScalars)
-        for (index, scalar) in scalars.enumerated() {
-            if scalar == " ", allowBreaks, isSingleSpace(scalars, index), exceedsWidth {
-                writeIndent(indent)
-            } else {
-                put(scalar)
-            }
-        }
+        writeFolding(text.utf8, allowBreaks: allowBreaks, doubling: nil) { $0.writeIndent(indent) }
         whitespace = false
         indention = false
     }
 
-    /// A space between two non-spaces: the only kind a line break can replace and fold back into.
-    private func isSingleSpace(_ scalars: [Unicode.Scalar], _ index: Int) -> Bool {
-        index > 0 && index + 1 < scalars.count && scalars[index - 1] != " " && scalars[index + 1] != " "
+    /// Writes `text`, replacing with `lineBreak` each single space (one between two non-spaces, the only kind a line
+    /// break can fold back into) past the width, and writing `doubling` twice. Spaces, quotes and line breaks are
+    /// ASCII, so this works on the UTF-8 bytes.
+    private mutating func writeFolding<Text: BidirectionalCollection<UInt8>>(
+        _ text: Text, allowBreaks: Bool, doubling quote: UInt8?, lineBreak: (inout Writer) -> Void
+    ) {
+        let space = UInt8(ascii: " ")
+        guard allowBreaks, options.width != nil else {
+            if let quote, text.contains(quote) {
+                for byte in text {
+                    if byte == quote { put(byte: byte) }
+                    put(byte: byte)
+                }
+            } else {
+                output.append(contentsOf: text)
+                column += Self.scalarCount(text)
+            }
+            return
+        }
+        var previous: UInt8?
+        var index = text.startIndex
+        while index != text.endIndex {
+            let byte = text[index]
+            let next = text.index(after: index)
+            if byte == space, let previous, previous != space, next != text.endIndex, text[next] != space,
+                exceedsWidth
+            {
+                lineBreak(&self)
+            } else {
+                if byte == quote { put(byte: byte) }
+                put(byte: byte)
+            }
+            previous = byte
+            index = next
+        }
     }
 
     private mutating func writeSingleQuoted(_ text: String, indent: Int, allowBreaks: Bool) {
         indicator("'", needWhitespace: true)
-        let scalars = Array(text.unicodeScalars)
-        for (index, scalar) in scalars.enumerated() {
-            if scalar == " ", allowBreaks, isSingleSpace(scalars, index), exceedsWidth {
-                writeIndent(indent)
-            } else {
-                if scalar == "'" { put(scalar) }
-                put(scalar)
-            }
-        }
+        writeFolding(text.utf8, allowBreaks: allowBreaks, doubling: UInt8(ascii: "'")) { $0.writeIndent(indent) }
         put("'")
         whitespace = false
         indention = false
@@ -699,16 +744,21 @@ private struct Writer {
 
     private mutating func writeDoubleQuoted(_ text: String, indent: Int, allowBreaks: Bool) {
         indicator("\"", needWhitespace: true)
-        let scalars = Array(text.unicodeScalars)
-        for (index, scalar) in scalars.enumerated() {
+        var iterator = text.unicodeScalars.makeIterator()
+        var previous: Unicode.Scalar?
+        var current = iterator.next()
+        while let scalar = current {
+            let next = iterator.next()
             if let escape = Self.escape(scalar, allowUnicode: options.allowUnicode) {
                 put(escape)
-            } else if scalar == " ", allowBreaks, isSingleSpace(scalars, index), exceedsWidth {
+            } else if scalar == " ", allowBreaks, let previous, previous != " ", let next, next != " ", exceedsWidth {
                 // A line break folds back into the space.
                 writeIndent(indent)
             } else {
                 put(scalar)
             }
+            previous = scalar
+            current = next
         }
         put("\"")
         whitespace = false
@@ -775,11 +825,15 @@ private struct Writer {
             }
             pendingBreaks = 0
             if !line.isEmpty {
-                put(String(repeating: " ", count: contentIndent))
+                putSpaces(contentIndent)
                 if folded && foldable {
-                    writeFoldedLine(line, indent: contentIndent)
+                    writeFolding(line.utf8, allowBreaks: true, doubling: nil) {
+                        $0.newline()
+                        $0.putSpaces(contentIndent)
+                    }
                 } else {
-                    put(String(line))
+                    output.append(contentsOf: line.utf8)
+                    column += Self.scalarCount(line.utf8)
                 }
             }
             newline()
@@ -789,18 +843,6 @@ private struct Writer {
         whitespace = true
         indention = true
         openEnded = keep
-    }
-
-    private mutating func writeFoldedLine(_ line: Substring, indent: Int) {
-        let scalars = Array(line.unicodeScalars)
-        for (index, scalar) in scalars.enumerated() {
-            if scalar == " ", isSingleSpace(scalars, index), exceedsWidth {
-                newline()
-                put(String(repeating: " ", count: indent))
-            } else {
-                put(scalar)
-            }
-        }
     }
 }
 
@@ -828,8 +870,8 @@ struct ScalarAnalysis {
             blockAllowed = false
             return
         }
-        let scalars = Array(text.unicodeScalars)
-        if text.hasPrefix("---") || text.hasPrefix("...") {
+        let scalars = text.unicodeScalars
+        if text.utf8.starts(with: "---".utf8) || text.utf8.starts(with: "...".utf8) {
             flowPlainAllowed = false
             blockPlainAllowed = false
         }
@@ -847,10 +889,19 @@ struct ScalarAnalysis {
         var previousBreak = false
         var precededByWhitespace = true
 
-        for (index, scalar) in scalars.enumerated() {
-            let next = index + 1 < scalars.count ? scalars[index + 1] : nil
+        // An iterator with one scalar of lookahead: cheaper than indexing the scalars, which validates each index.
+        var iterator = scalars.makeIterator()
+        var current = iterator.next()
+        var isFirst = true
+        while let scalar = current {
+            let next = iterator.next()
+            let isLast = next == nil
+            defer {
+                current = next
+                isFirst = false
+            }
             let followedByWhitespace = next == nil || next == " " || next == "\t" || next == "\n" || next == "\r"
-            if index == 0 {
+            if isFirst {
                 switch scalar {
                 case "#", ",", "[", "]", "{", "}", "&", "*", "!", "|", ">", "'", "\"", "%", "@", "`":
                     flowIndicators = true
@@ -888,14 +939,14 @@ struct ScalarAnalysis {
             if scalar == "\n" { lineBreaks = true }
 
             if scalar == " " {
-                if index == 0 { leadingSpace = true }
-                if index == scalars.count - 1 { trailingSpace = true }
+                if isFirst { leadingSpace = true }
+                if isLast { trailingSpace = true }
                 if previousBreak { breakSpace = true }
                 previousSpace = true
                 previousBreak = false
             } else if scalar == "\n" {
-                if index == 0 { leadingBreak = true }
-                if index == scalars.count - 1 { trailingBreak = true }
+                if isFirst { leadingBreak = true }
+                if isLast { trailingBreak = true }
                 if previousSpace { spaceBreak = true }
                 previousSpace = false
                 previousBreak = true
