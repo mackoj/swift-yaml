@@ -89,7 +89,8 @@ reads and writes its `CommonDecodable` and `CommonEncodable` types as YAML. It i
 
 swift-serialization needs OS 27 on Apple platforms, and a manifest cannot see which traits are on, so
 `SWIFT_SERIALIZATION=1` raises swift-yaml's floor to OS 27 and turns the trait on: `SWIFT_SERIALIZATION=1 swift test`.
-From another package, enable the trait and add both libraries:
+From another package, build with `SWIFT_SERIALIZATION=1` too (for the floor), enable the trait and add both
+libraries:
 
 ```swift
 .package(url: "https://github.com/mackoj/swift-yaml.git", from: "0.1.0", traits: ["Serialization"]),
