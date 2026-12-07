@@ -99,7 +99,8 @@ try YAML.Value(document.root)["development"]       // ["adapter": "postgres", "h
 ```
 
 A `YAML.Node` keeps what a value drops: tags, anchors, scalar and collection styles and source ranges. Aliases are
-resolved while composing; a recursive alias is an error. `YAML.Document.parseAll` reads every document of a stream.
+resolved while composing into a copy of the node they name, whose `aliasRange` is where the `*name` is written; a
+recursive alias is an error. `YAML.Document.parseAll` reads every document of a stream.
 A node built in code with
 `YAML.Node("12")` is the string `"12"`; `YAML.Node(plain: "12")` is tagged as the schema resolves it (`!!int`), as if it
 had been parsed, so `YAML.Decoder` reads it as a number.
