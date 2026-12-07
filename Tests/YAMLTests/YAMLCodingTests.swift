@@ -155,6 +155,31 @@ private struct Person: Codable, Equatable {
         #expect(try encoder.encode(Wrapper(address: address, count: 2)).contains("count: 2"))
     }
 
+    @Test func errorsCarryTheirSourceLocation() throws {
+        // Given a scalar of the wrong type, a missing key and a short sequence
+        let mismatch = try #require(throws: DecodingError.self) {
+            try YAMLDecoder().decode(Address.self, from: "street: x\nzip: nope")
+        }
+        let missing = try #require(throws: DecodingError.self) {
+            try YAMLDecoder().decode([Address].self, from: "- street: x\n- zip: 1")
+        }
+
+        // Then each carries a YAMLError with the location of the node at fault
+        guard case .typeMismatch(_, let mismatchContext) = mismatch, case .keyNotFound(_, let missingContext) = missing
+        else {
+            Issue.record("\(mismatch), \(missing)")
+            return
+        }
+        let wrongType = try #require(mismatchContext.underlyingError as? YAMLError)
+        #expect(wrongType.kind == .constructor)
+        #expect(wrongType.location?.line == 2)
+        #expect(wrongType.location?.column == 6)
+        #expect(wrongType.message.contains("'nope'"))
+        let noKey = try #require(missingContext.underlyingError as? YAMLError)
+        #expect(noKey.location?.line == 2)
+        #expect(noKey.location?.column == 3)
+    }
+
     @Test func decodesYAMLValueAndNode() throws {
         let value = try YAMLDecoder().decode(YAMLValue.self, from: "a: [1, 2.5, null]")
         #expect(value == ["a": [1, 2.5, nil]])

@@ -168,6 +168,9 @@ b: 3
 ^
 ```
 
+`YAMLDecoder` throws `DecodingError`s; their context's `underlyingError` is a `YAMLError` whose `location` points at
+the node at fault, so an editor can underline it.
+
 `YAMLLimits` bounds nesting depth (512) and alias expansion (1,000,000 nodes), so a "billion laughs" document fails
 with `.limitExceeded` instead of exhausting memory. Nesting up to the limit is safe on any thread, including the
 512 KiB threads of Swift concurrency and Dispatch: nothing recurses per level of nesting.

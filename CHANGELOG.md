@@ -6,6 +6,8 @@
 
 - `YAMLEncoder.nilEncoding`: `.omit`, the default and what synthesized conformances do, leaves a `nil` optional
   property out; `.null` writes it as `null`, as swift-serialization's `@CommonCodable` does.
+- `YAMLDecoder`'s `DecodingError`s carry a `YAMLError` as their context's `underlyingError`, with the location of the
+  node at fault, so a caller reads it without parsing the debug description. The messages are unchanged.
 
 ### Performance
 

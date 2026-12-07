@@ -12,7 +12,9 @@
 /// Decoding is driven by the requested type and reads the scalar's text: a `String` property accepts any scalar
 /// (`version: 1.0` decodes as `"1.0"`), an `Int` accepts any integer form of the document's schema, and only a plain
 /// `null`/`~`/empty scalar decodes as `nil`. `<<` merge keys are applied. Errors are `DecodingError`s whose debug
-/// description says where in the source the problem is; malformed YAML throws ``YAMLError``.
+/// description says where in the source the problem is, and whose context's `underlyingError` is a ``YAMLError`` of
+/// kind ``YAMLError/Kind/constructor`` with the ``YAMLError/location`` of the node at fault; malformed YAML throws
+/// ``YAMLError``.
 ///
 /// ``YAMLValue``, ``YAMLNode`` and ``YAMLTimestamp`` properties decode directly; `[UInt8]` also decodes from
 /// `!!binary`.
@@ -117,22 +119,25 @@ struct NodeDecoder: Decoder {
     func singleValueContainer() throws -> any SingleValueDecodingContainer { self }
 
     func mismatch(_ type: Any.Type, _ message: String) -> DecodingError {
-        .typeMismatch(type, DecodingError.Context(codingPath: codingPath, debugDescription: describe(message)))
+        .typeMismatch(type, context(message))
     }
 
-    func corrupted(_ message: String) -> DecodingError {
-        .dataCorrupted(DecodingError.Context(codingPath: codingPath, debugDescription: describe(message)))
+    func corrupted(_ message: String, underlyingError: YAMLError? = nil) -> DecodingError {
+        .dataCorrupted(context(message, underlyingError: underlyingError))
     }
 
-    func describe(_ message: String) -> String {
+    /// The context of an error about this decoder's node: its path, a message that names what was found and where,
+    /// and the same as a ``YAMLError`` with the node's location, unless `underlyingError` is a more precise one.
+    func context(_ message: String, underlyingError: YAMLError? = nil) -> DecodingError.Context {
         var text = message
         switch node.content {
         case .scalar(let scalar): text += ", found '\(scalar)'"
         case .sequence: text += ", found a sequence"
         case .mapping: text += ", found a mapping"
         }
+        let error = underlyingError ?? YAMLError(.constructor, text, at: node.range?.start)
         if let range = node.range { text += " at \(range.start)" }
-        return text
+        return DecodingError.Context(codingPath: codingPath, debugDescription: text, underlyingError: error)
     }
 
     /// The decoder of an entry or element of this decoder's container, whose path is `containerPath`.
@@ -147,7 +152,7 @@ struct NodeDecoder: Decoder {
             do {
                 return try YAMLValue(node, options: context.options) as! T
             } catch {
-                throw corrupted(error.message)
+                throw corrupted(error.message, underlyingError: error)
             }
         case is YAMLTimestamp.Type:
             guard let text = node.scalar, let timestamp = YAMLTimestamp(text) else {
@@ -308,12 +313,14 @@ struct KeyedNodeContainer<Key: CodingKey>: KeyedDecodingContainerProtocol {
 
     private func node(_ key: Key) throws -> YAMLNode {
         guard let node = entries[key.stringValue] else {
+            let message = "no value for key '\(key.stringValue)'"
+            let location = decoder.node.range?.start
             throw DecodingError.keyNotFound(
                 key,
                 DecodingError.Context(
                     codingPath: codingPath,
-                    debugDescription: "no value for key '\(key.stringValue)'"
-                        + (decoder.node.range.map { " in the mapping at \($0.start)" } ?? "")))
+                    debugDescription: message + (location.map { " in the mapping at \($0)" } ?? ""),
+                    underlyingError: YAMLError(.constructor, message + " in the mapping", at: location)))
         }
         return node
     }
@@ -374,7 +381,10 @@ struct UnkeyedNodeContainer: UnkeyedDecodingContainer {
                 type,
                 DecodingError.Context(
                     codingPath: codingPath + [AnyCodingKey(currentIndex)],
-                    debugDescription: "the sequence has only \(elements.count) elements"))
+                    debugDescription: "the sequence has only \(elements.count) elements",
+                    underlyingError: YAMLError(
+                        .constructor, "the sequence has only \(elements.count) elements",
+                        at: decoder.node.range?.start)))
         }
         defer { currentIndex += 1 }
         return decoder.child(elements[currentIndex], in: codingPath, at: .index(currentIndex))
