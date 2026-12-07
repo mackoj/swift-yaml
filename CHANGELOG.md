@@ -17,6 +17,10 @@ Numbers are p50 on the 1.3 MB catalogue of `Benchmarks/`, before → after.
   unkeyed containers encode scalars directly. It used to allocate an object per value and copy a mapping's entries
   each time it added one. Encoding the catalogue to nodes: 159.3 ms / 615k allocations → 41.7 ms / 205k; to text:
   291.2 ms / 1.47M → 178.8 ms / 1.06M.
+- `YAMLEmitter` writes UTF-8 bytes rather than appending to a `String` one Unicode scalar at a time, folds plain,
+  single-quoted and block scalars over their bytes, analyses scalars without copying them into an array, and resolves
+  a string against the schemas only when its first character could start another type. Same output, byte for byte.
+  Emitting the catalogue: 143.8 ms / 880k allocations → 68.0 ms / 210k; encoding it to text: 178.8 ms → 99.2 ms.
 
 ## 0.1.0
 
