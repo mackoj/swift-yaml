@@ -420,10 +420,21 @@ struct UnkeyedNodeContainer: UnkeyedDecodingContainer {
 ///
 /// Properties are written in the order `encode(to:)` encodes them (declaration order for synthesized
 /// conformances). Strings that would read back as another type are quoted. ``YAMLValue``, ``YAMLNode`` and
-/// ``YAMLTimestamp`` properties encode as themselves.
+/// ``YAMLTimestamp`` properties encode as themselves. A `nil` optional property is left out unless
+/// ``nilEncoding`` is ``NilEncoding/null``.
 public struct YAMLEncoder: Sendable {
+    /// What an optional property that is `nil` becomes.
+    public enum NilEncoding: Hashable, Sendable {
+        /// The key is left out, as synthesized conformances do through `encodeIfPresent`.
+        case omit
+        /// The key is written with a `null` value.
+        case null
+    }
+
     public var options: YAMLEmitter.Options
     public var userInfo: [CodingUserInfoKey: any Sendable]
+    /// What an optional property that is `nil` becomes: left out (the default) or written as `null`.
+    public var nilEncoding: NilEncoding = .omit
 
     public init(options: YAMLEmitter.Options = .default, userInfo: [CodingUserInfoKey: any Sendable] = [:]) {
         self.options = options
@@ -438,6 +449,7 @@ public struct YAMLEncoder: Sendable {
     /// The node `value` encodes to.
     public func encodeNode<T: Encodable>(_ value: T) throws -> YAMLNode {
         let arena = EncodingArena(userInfo: userInfo, options: options)
+        arena.writesNil = nilEncoding == .null
         let encoder = NodeEncoder(arena: arena, slot: EncodingArena.root, path: LazyCodingPath(parent: [], last: .none))
         try encoder.encodeValue(value)
         guard let node = arena.node(at: EncodingArena.root) else {
@@ -469,6 +481,8 @@ final class EncodingArena {
     static let initialCapacity = 8
     let userInfo: [CodingUserInfoKey: Any]
     let options: YAMLEmitter.Options
+    /// Whether `encodeIfPresent` writes a `nil` as a null rather than leaving the key out.
+    var writesNil = false
     private var slots: [Slot] = [.empty]
 
     init(userInfo: [CodingUserInfoKey: Any], options: YAMLEmitter.Options) {
@@ -680,6 +694,58 @@ struct KeyedNodeEncoder<Key: CodingKey>: KeyedEncodingContainerProtocol {
         let (slot, isNew) = arena.slot(forKey: key.stringValue, in: encoder.slot)
         try encoder.child(slot: slot, in: codingPath, at: .key(key)).encodeValue(value)
         if isNew { arena.collapse(slot, forKey: key.stringValue, in: encoder.slot) }
+    }
+
+    // `encodeIfPresent`, which synthesized conformances call for optional properties: a concrete overload for each type
+    // with one in the protocol, so a present value takes the same path as with the default implementation.
+    private func absent(_ key: Key) {
+        if arena.writesNil { set(NodeEncoder.null, key) }
+    }
+
+    func encodeIfPresent(_ value: Bool?, forKey key: Key) throws {
+        if let value { try encode(value, forKey: key) } else { absent(key) }
+    }
+    func encodeIfPresent(_ value: String?, forKey key: Key) throws {
+        if let value { try encode(value, forKey: key) } else { absent(key) }
+    }
+    func encodeIfPresent(_ value: Double?, forKey key: Key) throws {
+        if let value { try encode(value, forKey: key) } else { absent(key) }
+    }
+    func encodeIfPresent(_ value: Float?, forKey key: Key) throws {
+        if let value { try encode(value, forKey: key) } else { absent(key) }
+    }
+    func encodeIfPresent(_ value: Int?, forKey key: Key) throws {
+        if let value { try encode(value, forKey: key) } else { absent(key) }
+    }
+    func encodeIfPresent(_ value: Int8?, forKey key: Key) throws {
+        if let value { try encode(value, forKey: key) } else { absent(key) }
+    }
+    func encodeIfPresent(_ value: Int16?, forKey key: Key) throws {
+        if let value { try encode(value, forKey: key) } else { absent(key) }
+    }
+    func encodeIfPresent(_ value: Int32?, forKey key: Key) throws {
+        if let value { try encode(value, forKey: key) } else { absent(key) }
+    }
+    func encodeIfPresent(_ value: Int64?, forKey key: Key) throws {
+        if let value { try encode(value, forKey: key) } else { absent(key) }
+    }
+    func encodeIfPresent(_ value: UInt?, forKey key: Key) throws {
+        if let value { try encode(value, forKey: key) } else { absent(key) }
+    }
+    func encodeIfPresent(_ value: UInt8?, forKey key: Key) throws {
+        if let value { try encode(value, forKey: key) } else { absent(key) }
+    }
+    func encodeIfPresent(_ value: UInt16?, forKey key: Key) throws {
+        if let value { try encode(value, forKey: key) } else { absent(key) }
+    }
+    func encodeIfPresent(_ value: UInt32?, forKey key: Key) throws {
+        if let value { try encode(value, forKey: key) } else { absent(key) }
+    }
+    func encodeIfPresent(_ value: UInt64?, forKey key: Key) throws {
+        if let value { try encode(value, forKey: key) } else { absent(key) }
+    }
+    func encodeIfPresent<T: Encodable>(_ value: T?, forKey key: Key) throws {
+        if let value { try encode(value, forKey: key) } else { absent(key) }
     }
 
     func nestedContainer<NestedKey: CodingKey>(

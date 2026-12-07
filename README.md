@@ -81,6 +81,7 @@ let text = try YAMLEncoder().encode(service)
 
 `YAMLValue`, `YAMLNode` and `YAMLTimestamp` properties decode as-is; `[UInt8]` also decodes from `!!binary`.
 Strings that would read back as another type (`"true"`, `"1.0"`, `"yes"`) are quoted on encoding.
+A `nil` optional property is left out; set `nilEncoding = .null` on the encoder to write it as `null`.
 
 ### Nodes, anchors and locations
 

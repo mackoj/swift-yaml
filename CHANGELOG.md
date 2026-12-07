@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Added
+
+- `YAMLEncoder.nilEncoding`: `.omit`, the default and what synthesized conformances do, leaves a `nil` optional
+  property out; `.null` writes it as `null`, as swift-serialization's `@CommonCodable` does.
+
 ### Performance
 
 Numbers are p50 on the 1.3 MB catalogue of `Benchmarks/`, before → after.

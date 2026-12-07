@@ -138,6 +138,23 @@ private struct Person: Codable, Equatable {
         #expect(describe(context.codingPath) == "0/reviews/1/stars")
     }
 
+    @Test func nilPropertiesAreLeftOutUnlessAskedFor() throws {
+        // Given a model with absent optionals, one of them a nested type
+        let address = Address(street: "1 Analytical Way", zip: nil)
+        struct Wrapper: Encodable {
+            var address: Address?
+            var count: Int?
+        }
+
+        // Then the default leaves them out, and `.null` writes them as nulls
+        #expect(try YAMLEncoder().encode(address) == "street: 1 Analytical Way\n")
+        var encoder = YAMLEncoder()
+        encoder.nilEncoding = .null
+        #expect(try encoder.encode(address) == "street: 1 Analytical Way\nzip: null\n")
+        #expect(try encoder.encode(Wrapper()) == "address: null\ncount: null\n")
+        #expect(try encoder.encode(Wrapper(address: address, count: 2)).contains("count: 2"))
+    }
+
     @Test func decodesYAMLValueAndNode() throws {
         let value = try YAMLDecoder().decode(YAMLValue.self, from: "a: [1, 2.5, null]")
         #expect(value == ["a": [1, 2.5, nil]])
