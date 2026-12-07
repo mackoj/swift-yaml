@@ -56,10 +56,12 @@ extension YAML {
             try decode(type, from: YAML.Document(root: node, schema: options.schema ?? .core))
         }
 
-        /// The tape of the document `parser` reads, unless `type` needs the composed node anyway or the document has to be
-        /// composed (see ``DecodingTape``).
+        /// The tape of the document `parser` reads, unless `type` needs the composed node anyway, the options check keys
+        /// while composing, or the document has to be composed (see ``DecodingTape``).
         private func tape<T>(for type: T.Type, _ parser: consuming YAML.Parser) -> DecodingTape? {
-            guard T.self != YAML.Node.self, T.self != YAML.Value.self else { return nil }
+            guard T.self != YAML.Node.self, T.self != YAML.Value.self, !options.checkDuplicateKeysWhileComposing else {
+                return nil
+            }
             return DecodingTape(parser, options: options)
         }
 

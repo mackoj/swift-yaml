@@ -36,6 +36,8 @@ OpenAPIKit, swift-jsonpath, Swift Testing or Yams. `docs/migrating-from-yams.md`
 
 ### Added
 
+- `YAML.Options.checkDuplicateKeysWhileComposing` (#8), off by default: `YAML.Document.parse` throws at a mapping key
+  equal to an earlier one, as Yams' `compose` did, instead of keeping both entries.
 - `YAML.Encoder.nilEncoding`, also an `init` parameter: `.omit`, the default and what synthesized conformances do,
   leaves a `nil` optional property out; `.null` writes it as `null`, as swift-serialization's `@CommonCodable` does.
 - `YAML.Decoder`'s `DecodingError`s carry a `YAML.Error` as their context's `underlyingError`, with the location of the

@@ -153,8 +153,9 @@ try YAML.Value(parsing: "[yes, 0777, 1:30]", options: YAML.Options(schema: .yaml
 try YAML.Value(parsing: "%YAML 1.1\n---\n[yes, off]")                            // [true, false]
 ```
 
-`YAML.Options` also sets `mergeKeys`, `duplicateKeys` (`.error`, `.keepFirst`, `.keepLast`) and `limits`, and two
-leniencies for files written for libyaml and Yams, both off by default: `lenientFlowIndentation` reads flow
+`YAML.Options` also sets `mergeKeys`, `duplicateKeys` (`.error`, `.keepFirst`, `.keepLast`) and `limits`;
+`checkDuplicateKeysWhileComposing` makes `YAML.Document.parse` reject duplicate keys too, which it otherwise keeps. Two
+leniencies for files written for libyaml and Yams are off by default: `lenientFlowIndentation` reads flow
 collections whose lines sit at their parent's indentation (a closing `]` under its key), which YAML 1.2 makes an
 error; `lenientIntegers` lets an integer type decode from a whole-number float (`10.0`), as `JSONDecoder` does.
 

@@ -193,7 +193,17 @@ extension YAML {
         /// Whether `<<` keys merge mappings into the enclosing mapping (the YAML 1.1 merge key type, which most YAML 1.2
         /// tools also honour).
         public var mergeKeys: Bool
+        /// What ``YAML/Value`` and ``YAML/Decoder`` do with a mapping key equal to an earlier one.
         public var duplicateKeys: DuplicateKeys
+        /// Whether composing the node tree already rejects a mapping key equal to an earlier one, as Yams' `compose`
+        /// did: ``YAML/Document/parse(_:options:)`` then throws a ``YAML/Error/Kind/composer`` error at the second key,
+        /// whatever ``duplicateKeys`` says.
+        ///
+        /// Off by default, so a ``YAML/Node`` tree shows a document as written, duplicates included (YAML 1.2 §3.2.1.1
+        /// makes them an error, but leaves finding them to the application). Keys are compared as nodes, by tag and
+        /// content: `1` and `"1"` differ, and `1` and `0x1`, equal only once resolved, are left to ``YAML/Value``.
+        /// ``YAML/Value`` and ``YAML/Decoder`` compose with the same check when it is on.
+        public var checkDuplicateKeysWhileComposing: Bool
         /// Whether a line inside a flow collection may be indented no more than the block collection around it, as
         /// libyaml (so Yams and PyYAML) accepts:
         ///
@@ -215,12 +225,14 @@ extension YAML {
 
         public init(
             schema: YAML.Schema? = nil, limits: YAML.Limits = .default, mergeKeys: Bool = true,
-            duplicateKeys: DuplicateKeys = .error, lenientFlowIndentation: Bool = false, lenientIntegers: Bool = false
+            duplicateKeys: DuplicateKeys = .error, checkDuplicateKeysWhileComposing: Bool = false,
+            lenientFlowIndentation: Bool = false, lenientIntegers: Bool = false
         ) {
             self.schema = schema
             self.limits = limits
             self.mergeKeys = mergeKeys
             self.duplicateKeys = duplicateKeys
+            self.checkDuplicateKeysWhileComposing = checkDuplicateKeysWhileComposing
             self.lenientFlowIndentation = lenientFlowIndentation
             self.lenientIntegers = lenientIntegers
         }
