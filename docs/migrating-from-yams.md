@@ -60,7 +60,10 @@ a trait.
   before `Double` keeps them floats. `YAML.Options(lenientIntegers: true)` accepts whole-number floats, as
   `JSONDecoder` does.
 - **Errors while decoding.** A syntax error is a `YAML.Error`. A shape error, or a duplicate key found while decoding,
-  is a `DecodingError` whose `codingPath` points at the offending node; look the path up in the node tree to place it.
+  is a `DecodingError` whose `codingPath` points at the offending node, and whose `underlyingError` is a `YAML.Error`
+  of kind `.constructor` with that node's `location`: no need to parse the text again to place it. Code that follows
+  any `underlyingError` (to unwrap a JSON parse error, say) should check for this kind first, or it reports a shape
+  error as a YAML syntax error.
 - **Byte order marks.** UTF-8, UTF-16 and UTF-32 input, with or without a BOM, is read as is; no need to strip a
   BOM first. `YAML.SourceLocation.offset` doesn't count it.
 - **Merge keys** (`<<`) are applied by `YAML.Value` and `YAML.Decoder` (`YAML.Options.mergeKeys`), not in the node tree.
