@@ -6,7 +6,7 @@ Read during review. Each rule is a judgement call; mechanical rules live in `CON
 
 - **Boring code.** The minimum that solves the stated problem: no options, parameters or variants nobody asked for, no protocol or abstraction with a single user. A plain `switch` over a token or event enum beats a pattern.
 - **Surgical diffs.** Every changed line traces to the request; adjacent code, comments and formatting stay as they were. Orphans the change creates are removed in the same change.
-- **Matches its surroundings.** New code follows the naming, comment density and idioms of the file it lands in (e.g. `Hashable, Sendable` on every public type, `OrderedDictionary` for mapping entries).
+- **Matches its surroundings.** New code follows the naming, comment density and idioms of the file it lands in (e.g. `Hashable, Sendable` on every public type, `YAMLValue.Mapping` for a value's entries, the internal `OrderedDictionary` for others).
 
 ## Standard fidelity
 

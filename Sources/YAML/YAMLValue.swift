@@ -21,7 +21,7 @@ public enum YAMLValue: Sendable {
     case double(Double)
     case string(String)
     case sequence([YAMLValue])
-    case mapping(OrderedDictionary<YAMLValue, YAMLValue>)
+    case mapping(Mapping)
     indirect case tagged(YAMLTag, YAMLValue)
 }
 
@@ -55,14 +55,14 @@ extension YAMLValue: Hashable {
         return true
     }
 
-    /// Pairs up the entries of two mappings of the same size, order-insensitively as `OrderedDictionary`'s equality,
+    /// Pairs up the entries of two mappings of the same size, order-insensitively as ``Mapping``'s equality,
     /// and adds their keys and values to `pending` for comparison; `false` if some entry has no counterpart.
     ///
     /// A scalar key is looked up, which compares scalars only. Looking up a collection key would compare it with
     /// `==` from inside this one, nesting a call per level of keys within keys, so it is matched by its ``digest``
     /// instead and compared through `pending`. Only colliding digests fall back to `==`.
     private static func matchEntries(
-        _ l: OrderedDictionary<YAMLValue, YAMLValue>, _ r: OrderedDictionary<YAMLValue, YAMLValue>,
+        _ l: YAMLValue.Mapping, _ r: YAMLValue.Mapping,
         into pending: inout [(YAMLValue, YAMLValue)]
     ) -> Bool {
         var collectionKeys: [Int: [(key: YAMLValue, value: YAMLValue)]]?
@@ -138,7 +138,7 @@ extension YAMLValue: Hashable {
     }
 
     /// The hash of the value, computed children first. A mapping combines its entries' hashes with XOR, which
-    /// ignores their order, as `OrderedDictionary`'s hashing does.
+    /// ignores their order, as ``Mapping``'s hashing does.
     private var digest: Int {
         enum Work {
             case visit(YAMLValue)
@@ -250,7 +250,7 @@ extension YAMLValue {
 
     public var sequenceValue: [YAMLValue]? { if case .sequence(let v) = untagged { v } else { nil } }
 
-    public var mappingValue: OrderedDictionary<YAMLValue, YAMLValue>? {
+    public var mappingValue: YAMLValue.Mapping? {
         if case .mapping(let v) = untagged { v } else { nil }
     }
 
@@ -313,7 +313,7 @@ extension YAMLValue: ExpressibleByNilLiteral, ExpressibleByBooleanLiteral, Expre
     public init(stringLiteral value: String) { self = .string(value) }
     public init(arrayLiteral elements: YAMLValue...) { self = .sequence(elements) }
     public init(dictionaryLiteral elements: (YAMLValue, YAMLValue)...) {
-        self = .mapping(OrderedDictionary(elements))
+        self = .mapping(Mapping(elements))
     }
 }
 
@@ -326,24 +326,23 @@ extension YAMLValue {
     ///   ``YAMLLimits``.
     public init(parsing yaml: String, options: YAMLOptions = .default) throws(YAMLError) {
         var composer = Composer(
-            YAMLParser(yaml, limits: options.limits, lenientFlowIndentation: options.lenientFlowIndentation),
+            YAMLParser(yaml, options: options),
             options: options)
         self = try Self.single(&composer)
     }
 
-    /// Parses the only document of `bytes` (UTF-8, UTF-16 or UTF-32; an array, a slice or `Data`). A stream without
-    /// documents is `.null`.
-    public init(parsing bytes: some Collection<UInt8>, options: YAMLOptions = .default) throws(YAMLError) {
+    /// Parses the only document of `bytes` (UTF-8, UTF-16 or UTF-32). A stream without documents is `.null`.
+    init(parsing bytes: [UInt8], options: YAMLOptions = .default) throws(YAMLError) {
         var composer = Composer(
-            YAMLParser(bytes: bytes, limits: options.limits, lenientFlowIndentation: options.lenientFlowIndentation),
+            YAMLParser(bytes: bytes, options: options),
             options: options)
         self = try Self.single(&composer)
     }
 
-    /// Parses the only document of borrowed bytes (`array.span`, `data.span`). A stream without documents is `.null`.
+    /// Parses the only document of `bytes` in UTF-8, UTF-16 or UTF-32 (`array.span`, `data.span`). A stream without documents is `.null`.
     public init(parsing bytes: Span<UInt8>, options: YAMLOptions = .default) throws(YAMLError) {
         var composer = Composer(
-            YAMLParser(bytes: bytes, limits: options.limits, lenientFlowIndentation: options.lenientFlowIndentation),
+            YAMLParser(bytes: bytes, options: options),
             options: options)
         self = try Self.single(&composer)
     }
@@ -351,22 +350,22 @@ extension YAMLValue {
     /// Parses every document of `yaml`.
     public static func parseAll(_ yaml: String, options: YAMLOptions = .default) throws(YAMLError) -> [YAMLValue] {
         var composer = Composer(
-            YAMLParser(yaml, limits: options.limits, lenientFlowIndentation: options.lenientFlowIndentation),
+            YAMLParser(yaml, options: options),
             options: options)
         return try all(&composer)
     }
 
     /// Parses every document of `bytes` (UTF-8, UTF-16 or UTF-32).
-    public static func parseAll(
-        bytes: some Collection<UInt8>, options: YAMLOptions = .default
+    static func parseAll(
+        bytes: [UInt8], options: YAMLOptions = .default
     ) throws(YAMLError) -> [YAMLValue] {
         var composer = Composer(
-            YAMLParser(bytes: bytes, limits: options.limits, lenientFlowIndentation: options.lenientFlowIndentation),
+            YAMLParser(bytes: bytes, options: options),
             options: options)
         return try all(&composer)
     }
 
-    /// Parses every document of borrowed bytes (`array.span`, `data.span`).
+    /// Parses every document of `bytes` in UTF-8, UTF-16 or UTF-32 (`array.span`, `data.span`).
     public static func parseAll(bytes: Span<UInt8>, options: YAMLOptions = .default) throws(YAMLError) -> [YAMLValue] {
         try parseAll(bytes: Input.copy(bytes), options: options)
     }
@@ -550,7 +549,7 @@ struct Constructor {
     /// A constructed node's value, or a merge source's entries.
     private enum Built {
         case value(YAMLValue)
-        case entries(OrderedDictionary<YAMLValue, YAMLValue>)
+        case entries(YAMLValue.Mapping)
     }
 
     /// A sequence or mapping whose children are still being constructed, with the state a recursive descent would
@@ -564,8 +563,8 @@ struct Constructor {
         let pairs: [YAMLNode.Pair]
         /// The pair being constructed.
         var index = 0
-        var own = OrderedDictionary<YAMLValue, YAMLValue>()
-        var merged: OrderedDictionary<YAMLValue, YAMLValue>?
+        var own = YAMLValue.Mapping()
+        var merged: YAMLValue.Mapping?
         /// The key of the pair at `index` once constructed, while its value is.
         var key: YAMLValue?
         /// The mappings merged by the `<<` pair at `index`, while they are.
@@ -588,7 +587,7 @@ struct Constructor {
         }
 
         /// A complete mapping's entries, merged keys first.
-        var entries: OrderedDictionary<YAMLValue, YAMLValue> {
+        var entries: YAMLValue.Mapping {
             guard var result = merged else { return own }
             for (key, value) in own { result[key] = value }
             return result
@@ -655,7 +654,7 @@ struct Constructor {
 
     /// The value of the mapping `node`, whose entries, merge keys applied, are `entries`.
     private func mapping(
-        _ entries: OrderedDictionary<YAMLValue, YAMLValue>, _ node: YAMLNode
+        _ entries: YAMLValue.Mapping, _ node: YAMLNode
     ) throws(YAMLError) -> YAMLValue {
         switch node.tag {
         case .map: return .mapping(entries)

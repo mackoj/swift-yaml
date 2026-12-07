@@ -2,10 +2,36 @@
 
 ## Unreleased
 
+Breaking: the public API is trimmed and renamed for 1.0 (#5, #6, #26). Every public type now starts with `YAML` or is
+nested in one, so `YAML` imports cleanly next to swift-collections, OpenAPIKit, swift-jsonpath and Swift Testing.
+
+### Renamed
+
+- `OrderedDictionary<YAMLValue, YAMLValue>` → `YAMLValue.Mapping`, no longer generic.
+- `SourceLocation` → `YAMLSourceLocation`, `SourceRange` → `YAMLSourceRange`.
+- `ScalarStyle` → `YAMLScalarStyle`, `CollectionStyle` → `YAMLCollectionStyle`, `TagDirective` → `YAMLTagDirective`.
+- `YAMLEmitter().represent(value)` → `YAMLNode(value)`.
+- `YAMLParser(_:limits:lenientFlowIndentation:)` → `YAMLParser(_:options:)`, taking `YAMLOptions` like every other
+  entry point.
+
+### Removed
+
+- The `some Collection<UInt8>` overloads of `YAMLDocument.parse(bytes:)` and `parseAll(bytes:)`,
+  `YAMLValue(parsing:)` and `parseAll(bytes:)`, `YAMLDecoder.decode(_:from:)` and `YAMLParser(bytes:)`. Pass
+  `array.span` or `data.span` to the `Span<UInt8>` overloads.
+- `yamlString(options:)` on `YAMLValue`, `YAMLNode` and `YAMLDocument`: use `YAMLEmitter(options:).emit(_:)`.
+- `YAMLParser.events(in:)`: loop over `next()`.
+- The `[YAMLNode.Pair]` subscript (`node.mapping?["key"]`): use `node["key"]`.
+- `OrderedDictionary`'s `mapValues`, `compactMapValues`, `filter`, `dictionary` and `Codable` conformance.
+- Initializers of types that only the library builds: `YAMLEvent`, `YAMLSourceLocation`, `YAMLSourceRange`,
+  `YAMLTag.init(_:)` (`init(rawValue:)` and string literals remain), and `SourceLocation.origin`.
+- `YAMLTag.standardPrefix`, `YAMLTag.standard(_:)` and `YAMLParser.documentVersion` (the `documentStart` event
+  carries the version).
+
 ### Added
 
-- `YAMLEncoder.nilEncoding`: `.omit`, the default and what synthesized conformances do, leaves a `nil` optional
-  property out; `.null` writes it as `null`, as swift-serialization's `@CommonCodable` does.
+- `YAMLEncoder.nilEncoding`, also an `init` parameter: `.omit`, the default and what synthesized conformances do,
+  leaves a `nil` optional property out; `.null` writes it as `null`, as swift-serialization's `@CommonCodable` does.
 - `YAMLDecoder`'s `DecodingError`s carry a `YAMLError` as their context's `underlyingError`, with the location of the
   node at fault, so a caller reads it without parsing the debug description. The messages are unchanged.
 
@@ -13,7 +39,7 @@
 
 Numbers are p50 on the 1.3 MB catalogue of `Benchmarks/`, before → after.
 
-- `OrderedDictionary` is `@inlinable`, so code in another module, where `YAMLValue` mappings are read and built, is
+- `YAMLValue.Mapping` is `@inlinable`, so code in another module, where `YAMLValue` mappings are read and built, is
   specialized instead of running generic code that boxes keys and values. Reading three entries of each book from
   another module: 4.7 ms / 90k allocations → 0.52 ms / 0. Building the book mappings: 48.8 ms / 550k → 6.7 ms / 55k.
 - `YAMLDecoder` and `YAMLEncoder` build a coding path only when something reads it, usually an error: a container

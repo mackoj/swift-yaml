@@ -1,5 +1,5 @@
 /// How a scalar was written.
-public enum ScalarStyle: Hashable, Sendable, CaseIterable {
+public enum YAMLScalarStyle: Hashable, Sendable, CaseIterable {
     case plain
     case singleQuoted
     case doubleQuoted
@@ -10,7 +10,7 @@ public enum ScalarStyle: Hashable, Sendable, CaseIterable {
 }
 
 /// How a sequence or mapping was written.
-public enum CollectionStyle: Hashable, Sendable, CaseIterable {
+public enum YAMLCollectionStyle: Hashable, Sendable, CaseIterable {
     /// Indentation-based (`- item`, `key: value`).
     case block
     /// JSON-like (`[a, b]`, `{a: b}`).
@@ -23,7 +23,7 @@ struct Mark: Equatable {
     var line: Int
     var column: Int
 
-    var location: SourceLocation { SourceLocation(offset: index, line: line + 1, column: column + 1) }
+    var location: YAMLSourceLocation { YAMLSourceLocation(offset: index, line: line + 1, column: column + 1) }
 }
 
 struct Token {
@@ -50,7 +50,7 @@ struct Token {
         case anchor(String)
         /// `handle` is empty for a verbatim tag (`!<...>`), whose `suffix` is the whole tag.
         case tag(handle: String, suffix: String)
-        case scalar(String, ScalarStyle)
+        case scalar(String, YAMLScalarStyle)
     }
 
     var kind: Kind
@@ -122,7 +122,7 @@ struct Scanner: ~Copyable {
         input = padded
     }
 
-    var location: SourceLocation { mark.location }
+    var location: YAMLSourceLocation { mark.location }
 
     // MARK: - Public interface
 

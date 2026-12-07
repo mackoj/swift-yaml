@@ -14,9 +14,9 @@ final class DecodingTape {
         let text: String
         let tag: YAMLTag
         let anchor: String?
-        let scalarStyle: ScalarStyle
-        let collectionStyle: CollectionStyle
-        var range: SourceRange
+        let scalarStyle: YAMLScalarStyle
+        let collectionStyle: YAMLCollectionStyle
+        var range: YAMLSourceRange
         /// The number of children: elements, or keys and values.
         var count = 0
         /// The index just past the entry's subtree.
@@ -78,7 +78,7 @@ final class DecodingTape {
             case .sequenceEnd, .mappingEnd:
                 guard let index = open.popLast() else { return nil }
                 entries[index].next = entries.count
-                entries[index].range = SourceRange(start: entries[index].range.start, end: event.range.end)
+                entries[index].range = YAMLSourceRange(start: entries[index].range.start, end: event.range.end)
             default:
                 // An alias, or anything the composer would reject.
                 return nil

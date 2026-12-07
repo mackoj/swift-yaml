@@ -4,7 +4,7 @@
 // Mapping of concepts:
 // - `Yams.serialize(node:)` → `YAMLEmitter(options:).emit(_: YAMLNode)`
 // - `Yams.dump(object:)` → `YAMLEmitter().emit(_: YAMLValue)`
-// - `Node(swiftValue)` (Representer) → `YAMLEncoder().encodeNode(_:)` / `YAMLEmitter().represent(_:)`
+// - `Node(swiftValue)` (Representer) → `YAMLEncoder().encodeNode(_:)` / `YAMLNode(_:)` (a `YAMLValue`)
 // - `Yams.compose(yaml:)` / `Parser.singleRoot()` → `YAMLDocument.parse(_:)`
 // - `Node.mark` → `YAMLNode.range?.start`
 // - `YamlError` → `YAMLError` (kind + location are compared; message texts differ from libyaml's)
@@ -45,7 +45,7 @@ private func serialize(_ node: YAMLNode, _ options: YAMLEmitter.Options = .defau
     try YAMLEmitter(options: options).emit(node)
 }
 
-private func scalarNode(_ text: String, style: ScalarStyle) -> YAMLNode {
+private func scalarNode(_ text: String, style: YAMLScalarStyle) -> YAMLNode {
     YAMLNode(text, tag: .str, style: style)
 }
 
@@ -191,26 +191,26 @@ struct YamsRepresenterTests {
     @Test func bool() throws {
         #expect(try node(true) == YAMLNode("true", tag: .bool))
         #expect(try node(false) == YAMLNode("false", tag: .bool))
-        #expect(YAMLEmitter().represent(.bool(true)) == YAMLNode("true", tag: .bool))
+        #expect(YAMLNode(.bool(true)) == YAMLNode("true", tag: .bool))
     }
 
     // Yams: RepresenterTests.testData
     @Test func data() throws {
         // `Data` → `YAMLValue.binary(_:)` of the same bytes.
         let bytes = decodeBase64(gifBase64)
-        #expect(YAMLEmitter().represent(.binary(bytes)) == YAMLNode(gifBase64, tag: .binary))
+        #expect(YAMLNode(.binary(bytes)) == YAMLNode(gifBase64, tag: .binary))
     }
 
     // Yams: RepresenterTests.testDate
     @Test func date() throws {
         // `Date` → `YAMLTimestamp` (no Foundation).
         let date = YAMLTimestamp(year: 2001, month: 12, day: 15, hour: 2, minute: 59, second: 43, utcOffset: 0)
-        #expect(YAMLEmitter().represent(.timestamp(date)) == YAMLNode("2001-12-15T02:59:43Z", tag: .timestamp))
+        #expect(YAMLNode(.timestamp(date)) == YAMLNode("2001-12-15T02:59:43Z", tag: .timestamp))
 
         // fractional seconds
         let fractional = YAMLTimestamp(
             year: 2001, month: 12, day: 15, hour: 2, minute: 59, second: 43, nanosecond: 100_000_000, utcOffset: 0)
-        #expect(YAMLEmitter().represent(.timestamp(fractional)) == YAMLNode("2001-12-15T02:59:43.1Z", tag: .timestamp))
+        #expect(YAMLNode(.timestamp(fractional)) == YAMLNode("2001-12-15T02:59:43.1Z", tag: .timestamp))
     }
 
     // Yams: RepresenterTests.testDouble
@@ -279,13 +279,13 @@ struct YamsRepresenterTests {
         #expect(try node(UInt8.max) == int("255"))
         #expect(try node(UInt8(0)) == int("0"))
 
-        #expect(YAMLEmitter().represent(.int(Int.min)) == int(String(Int.min)))
+        #expect(YAMLNode(.int(Int.min)) == int(String(Int.min)))
     }
 
     // Yams: RepresenterTests.testString
     @Test func string() throws {
         #expect(try node("test") == YAMLNode("test"))
-        #expect(YAMLEmitter().represent("test") == YAMLNode("test"))
+        #expect(YAMLNode(YAMLValue.string("test")) == YAMLNode("test"))
     }
 
     // Yams: RepresenterTests.testUUID — skipped: `UUID` is Foundation, and swift-yaml tests must not import it.
@@ -310,7 +310,7 @@ struct YamsRepresenterTests {
     @Test func array() throws {
         let expected = YAMLNode(sequence: ["1", "2", "3"].map { YAMLNode($0, tag: .int) })
         #expect(try node([1, 2, 3]) == expected)
-        #expect(YAMLEmitter().represent([1, 2, 3]) == expected)
+        #expect(YAMLNode([1, 2, 3] as YAMLValue) == expected)
     }
 
     // Yams: RepresenterTests.testDictionary
@@ -319,7 +319,7 @@ struct YamsRepresenterTests {
         // Int-keyed dictionaries: Codable encodes the keys as strings (Swift's `Dictionary: Encodable` uses string
         // coding keys for them), so the representation of `[1: 2]` is checked through `YAMLValue`.
         #expect(
-            YAMLEmitter().represent([1: 2])
+            YAMLNode([1: 2] as YAMLValue)
                 == YAMLNode(mapping: [YAMLNode.Pair(YAMLNode("1", tag: .int), YAMLNode("2", tag: .int))]))
     }
 
@@ -339,12 +339,12 @@ struct YamsNodeTests {
 
     // Yams: NodeTests.testExpressibleByFloatLiteral (the literal goes through `YAMLValue`, which has literals)
     @Test func expressibleByFloatLiteral() {
-        #expect(YAMLEmitter().represent(0.0) == YAMLNode(String(0.0), tag: .float))
+        #expect(YAMLNode(.double(0.0)) == YAMLNode(String(0.0), tag: .float))
     }
 
     // Yams: NodeTests.testExpressibleByIntegerLiteral
     @Test func expressibleByIntegerLiteral() {
-        #expect(YAMLEmitter().represent(0) == YAMLNode(String(0), tag: .int))
+        #expect(YAMLNode(.int(0)) == YAMLNode(String(0), tag: .int))
     }
 
     // Yams: NodeTests.testTypedAccessorProperties
@@ -676,7 +676,7 @@ struct YamsYamlErrorTests {
         // Adapted: swift-yaml detects the encoding itself (UTF-16 input is valid), so bytes that are not valid in any
         // Unicode encoding are used instead.
         let error = #expect(throws: YAMLError.self) {
-            try YAMLDocument.parse(bytes: Array("emoji: ".utf8) + [0xC3, 0x28])
+            try YAMLDocument.parse(bytes: (Array("emoji: ".utf8) + [0xC3, 0x28]).span)
         }
         #expect(error?.kind == .invalidInput)
     }

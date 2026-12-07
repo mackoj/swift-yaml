@@ -42,15 +42,16 @@ public struct YAMLParser: ~Copyable, Sendable {
     private var state = State.streamStart
     private var states: [State] = []
     private var marks: [Mark] = []
-    private var tagDirectives: [TagDirective] = []
+    private var tagDirectives: [YAMLTagDirective] = []
     private var depth = 0
     private let maxDepth: Int
 
     /// The version declared by the current document's `%YAML` directive.
-    public private(set) var documentVersion: YAMLVersion?
+    private(set) var documentVersion: YAMLVersion?
 
-    /// Parses UTF-8 text. `lenientFlowIndentation` is ``YAMLOptions/lenientFlowIndentation``.
-    public init(_ yaml: String, limits: YAMLLimits = .default, lenientFlowIndentation: Bool = false) {
+    /// Parses UTF-8 text. Of `options`, the parser reads ``YAMLOptions/limits`` (its nesting depth) and
+    /// ``YAMLOptions/lenientFlowIndentation``; the rest apply to the stages after it.
+    public init(_ yaml: String, options: YAMLOptions = .default) {
         var bytes = Array(yaml.utf8)
         if bytes.starts(with: [0xEF, 0xBB, 0xBF]) { bytes.removeFirst(3) }
         var failure: YAMLError?
@@ -59,31 +60,29 @@ public struct YAMLParser: ~Copyable, Sendable {
         } catch {
             failure = error.withSourceLine(from: bytes, endIndex: bytes.count)
         }
-        self.init(validatedUTF8: bytes, error: failure, limits: limits, lenientFlowIndentation: lenientFlowIndentation)
+        self.init(validatedUTF8: bytes, error: failure, options: options)
     }
 
-    /// Parses bytes in any of the encodings YAML allows: an array, a slice, or Foundation's `Data`.
-    public init(bytes: some Collection<UInt8>, limits: YAMLLimits = .default, lenientFlowIndentation: Bool = false) {
+    /// Parses bytes in any of the encodings YAML allows.
+    init(bytes: [UInt8], options: YAMLOptions = .default) {
         do throws(YAMLError) {
-            self.init(
-                validatedUTF8: try Input.utf8(from: Array(bytes)), error: nil, limits: limits,
-                lenientFlowIndentation: lenientFlowIndentation)
+            self.init(validatedUTF8: try Input.utf8(from: bytes), error: nil, options: options)
         } catch {
-            self.init(validatedUTF8: [], error: error, limits: limits, lenientFlowIndentation: lenientFlowIndentation)
+            self.init(validatedUTF8: [], error: error, options: options)
         }
     }
 
     /// Parses borrowed bytes (`array.span`, `data.span`, a memory-mapped file's) in any of the encodings YAML allows.
     ///
     /// The parser outlives the call, so it reads a copy: one pass over the bytes, the cost of a `memcpy`.
-    public init(bytes: Span<UInt8>, limits: YAMLLimits = .default, lenientFlowIndentation: Bool = false) {
-        self.init(bytes: Input.copy(bytes), limits: limits, lenientFlowIndentation: lenientFlowIndentation)
+    public init(bytes: Span<UInt8>, options: YAMLOptions = .default) {
+        self.init(bytes: Input.copy(bytes), options: options)
     }
 
-    private init(validatedUTF8: [UInt8], error: YAMLError?, limits: YAMLLimits, lenientFlowIndentation: Bool) {
-        scanner = Scanner(utf8: validatedUTF8, lenientFlowIndentation: lenientFlowIndentation)
+    private init(validatedUTF8: [UInt8], error: YAMLError?, options: YAMLOptions) {
+        scanner = Scanner(utf8: validatedUTF8, lenientFlowIndentation: options.lenientFlowIndentation)
         pendingError = error
-        maxDepth = limits.maxDepth
+        maxDepth = options.limits.maxDepth
     }
 
     /// The next event, or `nil` after ``YAMLEvent/Kind/streamEnd``.
@@ -103,14 +102,6 @@ public struct YAMLParser: ~Copyable, Sendable {
     /// Fills in the source line of an error raised by a later stage (composer, constructor) about this input.
     func annotate(_ error: YAMLError) -> YAMLError {
         error.withSourceLine(from: scanner.input, endIndex: scanner.endIndex)
-    }
-
-    /// Every event of `yaml`.
-    public static func events(in yaml: String, limits: YAMLLimits = .default) throws(YAMLError) -> [YAMLEvent] {
-        var parser = YAMLParser(yaml, limits: limits)
-        var events: [YAMLEvent] = []
-        while let event = try parser.next() { events.append(event) }
-        return events
     }
 
     // MARK: - State machine
@@ -143,7 +134,7 @@ public struct YAMLParser: ~Copyable, Sendable {
     }
 
     private static func event(_ kind: YAMLEvent.Kind, _ start: Mark, _ end: Mark) -> YAMLEvent {
-        YAMLEvent(kind, range: SourceRange(start: start.location, end: end.location))
+        YAMLEvent(kind, range: YAMLSourceRange(start: start.location, end: end.location))
     }
 
     private static func error(_ context: String?, _ contextMark: Mark?, _ problem: String, _ mark: Mark) -> YAMLError {
@@ -204,9 +195,9 @@ public struct YAMLParser: ~Copyable, Sendable {
 
     /// Reads `%YAML` and `%TAG` directives into the current tag handles.
     @discardableResult
-    private mutating func processDirectives() throws(YAMLError) -> (YAMLVersion?, [TagDirective]) {
+    private mutating func processDirectives() throws(YAMLError) -> (YAMLVersion?, [YAMLTagDirective]) {
         var version: YAMLVersion?
-        var tags: [TagDirective] = []
+        var tags: [YAMLTagDirective] = []
         tagDirectives = []
         loop: while true {
             let token = try scanner.peekToken()
@@ -219,7 +210,7 @@ public struct YAMLParser: ~Copyable, Sendable {
                 if tags.contains(where: { $0.handle == handle }) {
                     throw Self.error(nil, nil, "found duplicate %TAG directive", token.start)
                 }
-                tags.append(TagDirective(handle: handle, prefix: prefix))
+                tags.append(YAMLTagDirective(handle: handle, prefix: prefix))
             case .reservedDirective:
                 break
             default:

@@ -29,24 +29,23 @@ public struct YAMLDecoder: Sendable {
 
     /// Decodes the only document of `yaml`; an empty stream decodes as a `null` scalar.
     public func decode<T: Decodable>(_ type: T.Type = T.self, from yaml: String) throws -> T {
-        if let tape = tape(for: type, YAMLParser(yaml, limits: options.limits, lenientFlowIndentation: lenient)) {
+        if let tape = tape(for: type, YAMLParser(yaml, options: options)) {
             return try decode(type, from: tape)
         }
         let document = try YAMLDocument.parse(yaml, options: options)
         return try decode(type, from: document)
     }
 
-    /// Decodes the only document of `bytes` (UTF-8, UTF-16 or UTF-32; an array, a slice or `Data`).
-    public func decode<T: Decodable>(_ type: T.Type = T.self, from bytes: some Collection<UInt8>) throws -> T {
-        if let tape = tape(for: type, YAMLParser(bytes: bytes, limits: options.limits, lenientFlowIndentation: lenient))
-        {
+    /// Decodes the only document of `bytes` (UTF-8, UTF-16 or UTF-32).
+    func decode<T: Decodable>(_ type: T.Type = T.self, from bytes: [UInt8]) throws -> T {
+        if let tape = tape(for: type, YAMLParser(bytes: bytes, options: options)) {
             return try decode(type, from: tape)
         }
         let document = try YAMLDocument.parse(bytes: bytes, options: options)
         return try decode(type, from: document)
     }
 
-    /// Decodes the only document of borrowed bytes (`array.span`, `data.span`).
+    /// Decodes the only document of `bytes` in UTF-8, UTF-16 or UTF-32 (`array.span`, `data.span`).
     public func decode<T: Decodable>(_ type: T.Type = T.self, from bytes: Span<UInt8>) throws -> T {
         try decode(type, from: Input.copy(bytes))
     }
@@ -55,8 +54,6 @@ public struct YAMLDecoder: Sendable {
     public func decode<T: Decodable>(_ type: T.Type = T.self, from node: YAMLNode) throws -> T {
         try decode(type, from: YAMLDocument(root: node, schema: options.schema ?? .core))
     }
-
-    private var lenient: Bool { options.lenientFlowIndentation }
 
     /// The tape of the document `parser` reads, unless `type` needs the composed node anyway or the document has to be
     /// composed (see ``DecodingTape``).
@@ -465,10 +462,14 @@ public struct YAMLEncoder: Sendable {
     public var options: YAMLEmitter.Options
     public var userInfo: [CodingUserInfoKey: any Sendable]
     /// What an optional property that is `nil` becomes: left out (the default) or written as `null`.
-    public var nilEncoding: NilEncoding = .omit
+    public var nilEncoding: NilEncoding
 
-    public init(options: YAMLEmitter.Options = .default, userInfo: [CodingUserInfoKey: any Sendable] = [:]) {
+    public init(
+        options: YAMLEmitter.Options = .default, nilEncoding: NilEncoding = .omit,
+        userInfo: [CodingUserInfoKey: any Sendable] = [:]
+    ) {
         self.options = options
+        self.nilEncoding = nilEncoding
         self.userInfo = userInfo
     }
 
@@ -850,7 +851,7 @@ extension YAMLValue: Codable {
             return
         }
         if let container = try? decoder.container(keyedBy: AnyCodingKey.self) {
-            var mapping = OrderedDictionary<YAMLValue, YAMLValue>()
+            var mapping = YAMLValue.Mapping()
             for key in container.allKeys {
                 mapping[.string(key.stringValue)] = try container.decode(YAMLValue.self, forKey: key)
             }

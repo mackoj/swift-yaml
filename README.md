@@ -57,7 +57,7 @@ config["ports"]?[1]?.intValue   // 443
 config == ["name": "web", "replicas": 3, "ports": [80, 443], "debug": "no"]   // true
 ```
 
-`YAMLValue` is `null`, `bool`, `int`, `double`, `string`, `sequence`, `mapping` (an `OrderedDictionary` that keeps
+`YAMLValue` is `null`, `bool`, `int`, `double`, `string`, `sequence`, `mapping` (a `YAMLValue.Mapping` that keeps
 the document's order) or `tagged` for anything else (`!!timestamp`, `!!binary`, `!custom`). It is
 `Hashable`, `Sendable`, `Codable` and expressible by literals; its `description` is YAML.
 
@@ -81,7 +81,7 @@ let text = try YAMLEncoder().encode(service)
 
 `YAMLValue`, `YAMLNode` and `YAMLTimestamp` properties decode as-is; `[UInt8]` also decodes from `!!binary`.
 Strings that would read back as another type (`"true"`, `"1.0"`, `"yes"`) are quoted on encoding.
-A `nil` optional property is left out; set `nilEncoding = .null` on the encoder to write it as `null`.
+A `nil` optional property is left out; `YAMLEncoder(nilEncoding: .null)` writes it as `null`.
 
 ### Nodes, anchors and locations
 
@@ -100,12 +100,12 @@ try YAMLValue(document.root)["development"]       // ["adapter": "postgres", "ho
 
 A `YAMLNode` keeps what a value drops: tags, anchors, scalar and collection styles and source ranges. Aliases are
 resolved while composing; a recursive alias is an error. `YAMLDocument.parseAll` reads every document of a stream.
-A mapping's entries (`node.mapping`) are found by key too: `node.mapping?["development"]`. A node built in code with
+A node built in code with
 `YAMLNode("12")` is the string `"12"`; `YAMLNode(plain: "12")` is tagged as the schema resolves it (`!!int`), as if it
 had been parsed, so `YAMLDecoder` reads it as a number.
 
-Every entry point that takes bytes accepts any `Collection<UInt8>` (an array, a slice or Foundation's `Data`) and a
-borrowed `Span<UInt8>` (`array.span`, `data.span`).
+Every entry point that takes bytes takes a borrowed `Span<UInt8>` in UTF-8, UTF-16 or UTF-32: pass `array.span` or
+`data.span`.
 
 ### Fragments (RFC 9512)
 
@@ -193,7 +193,7 @@ let values = try await withThrowingTaskGroup(of: YAMLValue.self) { group in
 | `Yams.load(yaml:)` → `Any?` | `YAMLValue(parsing:)` → `YAMLValue` |
 | `Yams.compose(yaml:)` → `Node?` | `YAMLDocument.parse(_:)?.root` → `YAMLNode` |
 | `Yams.load_all` / `compose_all` | `YAMLValue.parseAll` / `YAMLDocument.parseAll` |
-| `Yams.dump(object:)`, `serialize(node:)` | `YAMLEmitter().emit(_:)`, `value.yamlString()` |
+| `Yams.dump(object:)`, `serialize(node:)` | `YAMLEmitter().emit(_:)` |
 | `YAMLDecoder` / `YAMLEncoder` | `YAMLDecoder` / `YAMLEncoder` (same shape) |
 | `Parser`, `Emitter` events | `YAMLParser`, `YAMLEvent` |
 | `Resolver.default` (YAML 1.1) | `YAMLSchema.core` by default; `.yaml11` for Yams' resolution |

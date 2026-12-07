@@ -9,7 +9,7 @@ struct YAMLTestSuiteRoundTrip {
 
     @Test(arguments: cases)
     func nodes(_ test: TestSuiteCase) throws {
-        let documents = try YAMLDocument.parseAll(bytes: test.input)
+        let documents = try YAMLDocument.parseAll(bytes: test.input.span)
         let yaml = try YAMLEmitter().emit(documents)
         let reparsed: [YAMLDocument]
         do {
@@ -23,7 +23,7 @@ struct YAMLTestSuiteRoundTrip {
 
     @Test(arguments: cases)
     func values(_ test: TestSuiteCase) throws {
-        guard let values = try? YAMLValue.parseAll(bytes: test.input) else { return }
+        guard let values = try? YAMLValue.parseAll(bytes: test.input.span) else { return }
         let yaml = YAMLEmitter().emit(documents: values)
         #expect(try YAMLValue.parseAll(yaml) == values, "\(yaml)")
     }

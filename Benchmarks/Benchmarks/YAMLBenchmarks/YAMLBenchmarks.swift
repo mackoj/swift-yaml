@@ -117,11 +117,11 @@ let benchmarks: @Sendable () -> Void = {
         blackHole(try Yams.serialize(node: yamsNode))
     }
 
-    // MARK: OrderedDictionary from another module
+    // MARK: Mappings from another module
 
-    // What a consumer does with mappings: its calls to the generic `OrderedDictionary` run in this module, where they
-    // are specialized only if `OrderedDictionary` is `@inlinable`.
-    let bookMappings: [OrderedDictionary<YAMLValue, YAMLValue>] =
+    // What a consumer does with mappings: its calls to `YAMLValue.Mapping` run in this module, where they inline only
+    // if `YAMLValue.Mapping` is `@inlinable`.
+    let bookMappings: [YAMLValue.Mapping] =
         Fixtures.large["store"]?["book"]?.sequenceValue?.compactMap(\.mappingValue) ?? []
     Benchmark("Read mapping entries from another module, large") { _ in
         var total = 0.0
@@ -133,10 +133,10 @@ let benchmarks: @Sendable () -> Void = {
         blackHole(total)
     }
     Benchmark("Build mappings from another module, large") { _ in
-        var mappings: [OrderedDictionary<YAMLValue, YAMLValue>] = []
+        var mappings: [YAMLValue.Mapping] = []
         mappings.reserveCapacity(bookMappings.count)
         for book in bookMappings {
-            var mapping = OrderedDictionary<YAMLValue, YAMLValue>()
+            var mapping = YAMLValue.Mapping()
             for (key, value) in book { mapping[key] = value }
             mapping["seen"] = true
             mappings.append(mapping)

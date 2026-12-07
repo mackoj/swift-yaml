@@ -5,13 +5,13 @@ public struct YAMLTag: RawRepresentable, Hashable, Sendable, ExpressibleByString
     public var rawValue: String
 
     public init(rawValue: String) { self.rawValue = rawValue }
-    public init(_ rawValue: String) { self.rawValue = rawValue }
+    init(_ rawValue: String) { self.rawValue = rawValue }
     public init(stringLiteral value: String) { self.rawValue = value }
 
     public var description: String { rawValue }
 
     /// The prefix of the tags the YAML specification defines (`!!`).
-    public static let standardPrefix = "tag:yaml.org,2002:"
+    static let standardPrefix = "tag:yaml.org,2002:"
 
     /// The non-specific tag `!`: a quoted-like scalar, a sequence or a mapping, never resolved by content.
     public static let nonSpecific = YAMLTag("!")
@@ -32,7 +32,7 @@ public struct YAMLTag: RawRepresentable, Hashable, Sendable, ExpressibleByString
     public static let value = standard("value")
 
     /// `tag:yaml.org,2002:` followed by `name`, the expansion of `!!name`.
-    public static func standard(_ name: String) -> YAMLTag { YAMLTag(standardPrefix + name) }
+    static func standard(_ name: String) -> YAMLTag { YAMLTag(standardPrefix + name) }
 
     /// The compact form: `!!int` for standard tags, the tag itself for local ones, `!<uri>` otherwise.
     public var shorthand: String {
@@ -61,7 +61,7 @@ public struct YAMLVersion: Hashable, Sendable, Comparable, CustomStringConvertib
 }
 
 /// A `%TAG` directive: `handle` (`!`, `!!` or `!name!`) stands for `prefix`.
-public struct TagDirective: Hashable, Sendable {
+public struct YAMLTagDirective: Hashable, Sendable {
     public var handle: String
     public var prefix: String
 
@@ -78,31 +78,31 @@ public struct YAMLEvent: Hashable, Sendable {
         case streamStart
         case streamEnd
         /// `explicit` when the document starts with `---`.
-        case documentStart(explicit: Bool, version: YAMLVersion?, tags: [TagDirective])
+        case documentStart(explicit: Bool, version: YAMLVersion?, tags: [YAMLTagDirective])
         /// `explicit` when the document ends with `...`.
         case documentEnd(explicit: Bool)
         /// `*name`.
         case alias(String)
         /// `tag` is `nil` when the scalar has no tag property (its type is then resolved from its content when
         /// plain, and is a string otherwise).
-        case scalar(String, style: ScalarStyle, anchor: String?, tag: YAMLTag?)
-        case sequenceStart(style: CollectionStyle, anchor: String?, tag: YAMLTag?)
+        case scalar(String, style: YAMLScalarStyle, anchor: String?, tag: YAMLTag?)
+        case sequenceStart(style: YAMLCollectionStyle, anchor: String?, tag: YAMLTag?)
         case sequenceEnd
-        case mappingStart(style: CollectionStyle, anchor: String?, tag: YAMLTag?)
+        case mappingStart(style: YAMLCollectionStyle, anchor: String?, tag: YAMLTag?)
         case mappingEnd
     }
 
     public var kind: Kind
     /// Where the event comes from; emitted events built in code carry an empty range at the origin.
-    public var range: SourceRange
+    public var range: YAMLSourceRange
 
-    public init(_ kind: Kind, range: SourceRange = SourceRange(start: .origin, end: .origin)) {
+    init(_ kind: Kind, range: YAMLSourceRange = YAMLSourceRange(start: .origin, end: .origin)) {
         self.kind = kind
         self.range = range
     }
 }
 
-extension SourceLocation {
+extension YAMLSourceLocation {
     /// The start of the input.
-    public static let origin = SourceLocation(offset: 0, line: 1, column: 1)
+    static let origin = YAMLSourceLocation(offset: 0, line: 1, column: 1)
 }

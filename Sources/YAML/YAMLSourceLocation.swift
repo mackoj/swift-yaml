@@ -3,12 +3,12 @@
 /// `line` and `column` are 1-based and count Unicode scalars (so a tab, an `é` or an emoji each advance the column by
 /// one); `offset` is the 0-based byte offset into the UTF-8 form of the input (after any UTF-16/UTF-32 transcoding and
 /// without a leading byte order mark).
-public struct SourceLocation: Hashable, Sendable, Comparable, CustomStringConvertible {
+public struct YAMLSourceLocation: Hashable, Sendable, Comparable, CustomStringConvertible {
     public var offset: Int
     public var line: Int
     public var column: Int
 
-    public init(offset: Int, line: Int, column: Int) {
+    init(offset: Int, line: Int, column: Int) {
         self.offset = offset
         self.line = line
         self.column = column
@@ -21,11 +21,11 @@ public struct SourceLocation: Hashable, Sendable, Comparable, CustomStringConver
 }
 
 /// A half-open range of source text, from the first character of a construct to just past its last one.
-public struct SourceRange: Hashable, Sendable, CustomStringConvertible {
-    public var start: SourceLocation
-    public var end: SourceLocation
+public struct YAMLSourceRange: Hashable, Sendable, CustomStringConvertible {
+    public var start: YAMLSourceLocation
+    public var end: YAMLSourceLocation
 
-    public init(start: SourceLocation, end: SourceLocation) {
+    init(start: YAMLSourceLocation, end: YAMLSourceLocation) {
         self.start = start
         self.end = end
     }

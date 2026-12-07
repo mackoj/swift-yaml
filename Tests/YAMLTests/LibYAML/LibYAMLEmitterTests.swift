@@ -20,7 +20,7 @@ struct LibYAMLEmitterTests {
     @Test(arguments: options)
     func nodes(_ title: String, _ options: YAMLEmitter.Options) throws {
         for test in Self.cases {
-            let documents = try YAMLDocument.parseAll(bytes: test.input)
+            let documents = try YAMLDocument.parseAll(bytes: test.input.span)
             let yaml = try YAMLEmitter(options: options).emit(documents)
             let reparsed: [YAMLDocument]
             do {

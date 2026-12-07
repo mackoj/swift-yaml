@@ -10,7 +10,7 @@ struct YAMLTestSuiteValues {
     @Test(arguments: cases)
     func values(_ test: TestSuiteCase) throws {
         let expected = try JSONTestParser.parseAll(test.json ?? "").map(JSONComparable.init)
-        let actual = try YAMLValue.parseAll(bytes: test.input).map(JSONComparable.init)
+        let actual = try YAMLValue.parseAll(bytes: test.input.span).map(JSONComparable.init)
         #expect(actual == expected)
     }
 
@@ -127,7 +127,7 @@ struct JSONTestParser {
             }
         case UInt8(ascii: "{"):
             index += 1
-            var members = OrderedDictionary<YAMLValue, YAMLValue>()
+            var members = YAMLValue.Mapping()
             skipWhitespace()
             if bytes[index] == UInt8(ascii: "}") {
                 index += 1

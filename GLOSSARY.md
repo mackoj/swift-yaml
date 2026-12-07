@@ -40,7 +40,7 @@ The three node kinds: text, an ordered list of Nodes, an ordered list of key/val
 _Avoid_: string/array/object, dictionary
 
 **Value** (`YAMLValue`):
-The JSON-like view of a Node: null, bool, int, double, string, sequence, mapping (`OrderedDictionary`), or a tagged value for anything else (`!!timestamp`, `!!binary`, `!custom`).
+The JSON-like view of a Node: null, bool, int, double, string, sequence, mapping (`YAMLValue.Mapping`), or a tagged value for anything else (`!!timestamp`, `!!binary`, `!custom`).
 
 **Tag** (`YAMLTag`):
 A Node's type as a URI, `tag:yaml.org,2002:int` written `!!int`. Explicit when written in the text, resolved from the Schema otherwise.

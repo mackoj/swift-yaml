@@ -40,20 +40,20 @@ public struct YAMLError: Error, Hashable, Sendable, CustomStringConvertible {
     /// What went wrong, in lowercase, without trailing punctuation.
     public var message: String
     /// Where it went wrong, if the error is tied to the source.
-    public var location: SourceLocation?
+    public var location: YAMLSourceLocation?
     /// What was being read when the error happened (for example `while scanning a quoted scalar`).
     public var context: String?
     /// Where ``context`` started.
-    public var contextLocation: SourceLocation?
+    public var contextLocation: YAMLSourceLocation?
     /// The source line containing ``location``.
     public var sourceLine: String?
 
     public init(
         _ kind: Kind,
         _ message: String,
-        at location: SourceLocation? = nil,
+        at location: YAMLSourceLocation? = nil,
         context: String? = nil,
-        contextLocation: SourceLocation? = nil,
+        contextLocation: YAMLSourceLocation? = nil,
         sourceLine: String? = nil
     ) {
         self.kind = kind

@@ -32,15 +32,15 @@ public struct YAMLNode: Hashable, Sendable {
     /// The anchor the node was defined (or aliased) with, without the `&`.
     public var anchor: String?
     /// The presentation style of a scalar node.
-    public var scalarStyle: ScalarStyle
+    public var scalarStyle: YAMLScalarStyle
     /// The presentation style of a sequence or mapping node.
-    public var collectionStyle: CollectionStyle
+    public var collectionStyle: YAMLCollectionStyle
     /// Where the node was read from; `nil` for nodes built in code.
-    public var range: SourceRange?
+    public var range: YAMLSourceRange?
 
     public init(
-        _ content: Content, tag: YAMLTag, anchor: String? = nil, scalarStyle: ScalarStyle = .plain,
-        collectionStyle: CollectionStyle = .block, range: SourceRange? = nil
+        _ content: Content, tag: YAMLTag, anchor: String? = nil, scalarStyle: YAMLScalarStyle = .plain,
+        collectionStyle: YAMLCollectionStyle = .block, range: YAMLSourceRange? = nil
     ) {
         self.content = content
         self.tag = tag
@@ -54,7 +54,7 @@ public struct YAMLNode: Hashable, Sendable {
     ///
     /// `YAMLNode("12")` is the string `"12"`: ``YAMLDecoder`` refuses to read it as a number. To build a plain scalar
     /// typed the way the composer would type it, use ``init(plain:schema:)``.
-    public init(_ scalar: String, tag: YAMLTag = .str, style: ScalarStyle = .plain) {
+    public init(_ scalar: String, tag: YAMLTag = .str, style: YAMLScalarStyle = .plain) {
         self.init(.scalar(scalar), tag: tag, scalarStyle: style)
     }
 
@@ -66,12 +66,12 @@ public struct YAMLNode: Hashable, Sendable {
     }
 
     /// A sequence node, tagged `!!seq` unless told otherwise.
-    public init(sequence: [YAMLNode], tag: YAMLTag = .seq, style: CollectionStyle = .block) {
+    public init(sequence: [YAMLNode], tag: YAMLTag = .seq, style: YAMLCollectionStyle = .block) {
         self.init(.sequence(sequence), tag: tag, collectionStyle: style)
     }
 
     /// A mapping node, tagged `!!map` unless told otherwise.
-    public init(mapping: [Pair], tag: YAMLTag = .map, style: CollectionStyle = .block) {
+    public init(mapping: [Pair], tag: YAMLTag = .map, style: YAMLCollectionStyle = .block) {
         self.init(.mapping(mapping), tag: tag, collectionStyle: style)
     }
 
@@ -128,14 +128,6 @@ public struct YAMLNode: Hashable, Sendable {
 
 // MARK: - Accessors
 
-extension [YAMLNode.Pair] {
-    /// The value of the first entry whose key is the scalar `key`, as `node["name"]` finds it in a mapping node, for
-    /// code that holds the entries: `node.mapping?["name"]` reads as it did with Yams.
-    public subscript(key: String) -> YAMLNode? {
-        first { $0.key.scalar == key }?.value
-    }
-}
-
 extension YAMLNode {
     /// The text of a scalar node.
     public var scalar: String? { if case .scalar(let value) = content { value } else { nil } }
@@ -162,12 +154,12 @@ public struct YAMLDocument: Hashable, Sendable {
     /// The version of the `%YAML` directive, if there was one.
     public var version: YAMLVersion?
     /// The `%TAG` directives.
-    public var tagDirectives: [TagDirective]
+    public var tagDirectives: [YAMLTagDirective]
     /// The schema the document's plain scalars were resolved with.
     public var schema: YAMLSchema
 
     public init(
-        root: YAMLNode, version: YAMLVersion? = nil, tagDirectives: [TagDirective] = [], schema: YAMLSchema = .core
+        root: YAMLNode, version: YAMLVersion? = nil, tagDirectives: [YAMLTagDirective] = [], schema: YAMLSchema = .core
     ) {
         self.root = root
         self.version = version

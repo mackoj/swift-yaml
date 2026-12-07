@@ -430,8 +430,8 @@ private let simple = Simple(nested: NestedStruct(stringValue: "it's a value"), i
             """
         try roundTrip(of: simple, expectedYAML: yaml) { $0.tag = "simple" }
         let node = try YAMLDecoder().decode(YAMLNode.self, from: yaml)
-        #expect(node.tag == YAMLTag("simple"))
-        #expect(try YAMLValue(parsing: yaml).tag == YAMLTag("simple"))
+        #expect(node.tag == YAMLTag(rawValue: "simple"))
+        #expect(try YAMLValue(parsing: yaml).tag == YAMLTag(rawValue: "simple"))
     }
 
     // Yams: TagCodingTests.testStringTypeTagName_valuePresent
@@ -477,7 +477,7 @@ private let simple = Simple(nested: NestedStruct(stringValue: "it's a value"), i
         let decoded = try YAMLDecoder().decode(SimpleWithStringTypeTagName.self, from: yaml)
         #expect(decoded == expected)
         #expect(decoded.yamlTag == nil)
-        #expect(try YAMLDecoder().decode(YAMLNode.self, from: yaml).tag == YAMLTag("An:Actual:Tag"))
+        #expect(try YAMLDecoder().decode(YAMLNode.self, from: yaml).tag == YAMLTag(rawValue: "An:Actual:Tag"))
     }
 }
 
@@ -611,7 +611,7 @@ private let simple = Simple(nested: NestedStruct(stringValue: "it's a value"), i
         #expect(nodes.count == 2)
         for node in nodes {
             #expect(node.anchor == "simple-Anchor")
-            #expect(node.tag == YAMLTag("simple:Tag"))
+            #expect(node.tag == YAMLTag(rawValue: "simple:Tag"))
         }
         #expect(try YAMLEmitter().emit(YAMLNode(sequence: nodes)) == yaml)
     }
@@ -801,7 +801,7 @@ private let simple = Simple(nested: NestedStruct(stringValue: "it's a value"), i
                 """)
         let reparsed = try #require(try YAMLDocument.parse(yaml))
         #expect(reparsed.root.mapping?.count == 1)
-        #expect(reparsed.root.tag == YAMLTag("I-did-it-[]-*-|-!-()way"))
+        #expect(reparsed.root.tag == YAMLTag(rawValue: "I-did-it-[]-*-|-!-()way"))
     }
 
     // Yams: TagTolerancesTests.testTagDecoding_undeclaredBehavior_1
@@ -847,7 +847,7 @@ private let simple = Simple(nested: NestedStruct(stringValue: "it's a value"), i
 
             """
         #expect(try YAMLDecoder().decode(Example.self, from: yaml) == Example(yamlTag: nil, extraneousValue: 3))
-        #expect(try YAMLDecoder().decode(YAMLNode.self, from: yaml).tag == YAMLTag("a-different-tag"))
+        #expect(try YAMLDecoder().decode(YAMLNode.self, from: yaml).tag == YAMLTag(rawValue: "a-different-tag"))
         #expect(try YAMLValue(parsing: yaml) == .tagged("a-different-tag", ["extraneousValue": 3]))
     }
 
@@ -1007,7 +1007,7 @@ private enum Manifest289 {
 
     // Yams: PerformanceTests.testUsingLoadWithUTF16
     @Test func usingLoadWithUTF16() throws {
-        try checkLoad(try YAMLValue(parsing: Manifest289.utf16))
+        try checkLoad(try YAMLValue(parsing: Manifest289.utf16.span))
     }
 
     // Yams: PerformanceTests.testUsingComposeWithUTF8
@@ -1017,7 +1017,7 @@ private enum Manifest289 {
 
     // Yams: PerformanceTests.testUsingComposeWithUTF16
     @Test func usingComposeWithUTF16() throws {
-        try checkCompose(try YAMLDocument.parse(bytes: Manifest289.utf16))
+        try checkCompose(try YAMLDocument.parse(bytes: Manifest289.utf16.span))
     }
 
     // Yams: PerformanceTests.testUsingSwiftDecodableWithUTF8
@@ -1027,7 +1027,7 @@ private enum Manifest289 {
 
     // Yams: PerformanceTests.testUsingSwiftDecodableWithUTF16
     @Test func usingSwiftDecodableWithUTF16() throws {
-        try checkDecodable(try YAMLDecoder().decode(Manifest289.Manifest.self, from: Manifest289.utf16))
+        try checkDecodable(try YAMLDecoder().decode(Manifest289.Manifest.self, from: Manifest289.utf16.span))
     }
 
     // Emitting the large document and reading it back gives the same value.

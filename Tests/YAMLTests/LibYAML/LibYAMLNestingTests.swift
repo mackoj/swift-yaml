@@ -12,7 +12,7 @@ struct LibYAMLNestingTests {
     // libyaml: Test 1, nesting beyond the default limit must fail.
     @Test func flowNestingBeyondTheLimitIsRejected() {
         let yaml = String(repeating: "[", count: 2000)
-        let error = #expect(throws: YAMLError.self) { try YAMLParser.events(in: yaml) }
+        let error = #expect(throws: YAMLError.self) { try events(in: yaml) }
         #expect(error?.kind == .limitExceeded)
     }
 
@@ -20,14 +20,14 @@ struct LibYAMLNestingTests {
     @Test func blockNestingBeyondTheLimitIsRejected() {
         let letters = Array("abcdefghijklmnopqrstuvwxyz")
         let yaml = (0..<2000).map { String(repeating: " ", count: $0) + "\(letters[$0 % 26]):\n" }.joined()
-        let error = #expect(throws: YAMLError.self) { try YAMLParser.events(in: yaml) }
+        let error = #expect(throws: YAMLError.self) { try events(in: yaml) }
         #expect(error?.kind == .limitExceeded)
     }
 
     // libyaml: Test 3, flow nesting within the limit must succeed.
     @Test func flowNestingWithinTheLimitIsAccepted() throws {
         let yaml = String(repeating: "[", count: 500) + String(repeating: "]", count: 500)
-        let events = try YAMLParser.events(in: yaml)
+        let events = try events(in: yaml)
         // Stream, document and 500 sequences, each with a start and an end.
         #expect(events.count == 2 * (2 + 500))
     }
@@ -35,10 +35,17 @@ struct LibYAMLNestingTests {
     // Beyond libyaml: the limit is configurable.
     @Test func limitIsConfigurable() throws {
         let yaml = String(repeating: "[", count: 600) + String(repeating: "]", count: 600)
-        _ = try YAMLParser.events(in: yaml, limits: YAMLLimits(maxDepth: 600))
+        _ = try events(in: yaml, limits: YAMLLimits(maxDepth: 600))
         let error = #expect(throws: YAMLError.self) {
-            try YAMLParser.events(in: yaml, limits: YAMLLimits(maxDepth: 599))
+            try events(in: yaml, limits: YAMLLimits(maxDepth: 599))
         }
         #expect(error?.kind == .limitExceeded)
+    }
+
+    private func events(in yaml: String, limits: YAMLLimits = .default) throws(YAMLError) -> [YAMLEvent] {
+        var parser = YAMLParser(yaml, options: YAMLOptions(limits: limits))
+        var events: [YAMLEvent] = []
+        while let event = try parser.next() { events.append(event) }
+        return events
     }
 }

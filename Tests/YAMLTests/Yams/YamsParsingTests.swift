@@ -662,7 +662,7 @@ struct YamsSpecTests {
         // YAML 1.1: `2001-01-23` is an implicit timestamp.
         let object = try YAMLValue(parsing: example, options: yaml11)
         // Yams drops the root's global tag; swift-yaml keeps it.
-        #expect(object.tag == YAMLTag("tag:clarkevans.com,2002:invoice"))
+        #expect(object.tag == YAMLTag(rawValue: "tag:clarkevans.com,2002:invoice"))
         let billTo: YAMLValue = [
             "given": "Chris",
             "family": "Dumars",
@@ -1289,10 +1289,11 @@ struct YamsStringTests {
         try #require(items.count == 3)
         #expect(items.map(\.scalar) == ["LINE1_67あ", "LINE2_7890", "LINE3_8901"])
         // Lines and columns are 1-based (Yams' are 0-based); columns count characters, offsets UTF-8 bytes.
-        #expect(items[0].range?.start == SourceLocation(offset: 2, line: 1, column: 3))
-        #expect(items[0].range?.end == SourceLocation(offset: 13, line: 1, column: 12))
-        #expect(items[1].range?.start == SourceLocation(offset: 16, line: 2, column: 3))
-        #expect(items[2].range?.start == SourceLocation(offset: 29, line: 3, column: 3))
+        func position(_ location: YAMLSourceLocation?) -> [Int]? { location.map { [$0.offset, $0.line, $0.column] } }
+        #expect(position(items[0].range?.start) == [2, 1, 3])
+        #expect(position(items[0].range?.end) == [13, 1, 12])
+        #expect(position(items[1].range?.start) == [16, 2, 3])
+        #expect(position(items[2].range?.start) == [29, 3, 3])
 
         let error = try #require(throws: YAMLError.self) { try YAMLValue(parsing: "LINE1_67あ: [\n") }
         #expect(error.location?.line == 2)

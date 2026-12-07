@@ -28,7 +28,7 @@ a trait.
 | `Yams.serialize(node:)` | `YAMLEmitter().emit(node)` (throws `YAMLError`) |
 | `Node` (an enum: `.scalar`, `.mapping`, `.sequence`, `.alias`) | `YAMLNode`, a struct; `switch node.content` over `.scalar(String)`, `.sequence`, `.mapping([Pair])` |
 | `node.string`, `node.scalar?.string` | `node.scalar` |
-| `node.mapping?["key"]` | `node["key"]` or `node.mapping?["key"]` |
+| `node.mapping?["key"]` | `node["key"]` |
 | `for (key, value) in node.mapping!` | `for pair in node.mapping!` (`pair.key`, `pair.value`) |
 | `node.scalar?.style` | `node.scalarStyle` (`.plain`, `.singleQuoted`, `.doubleQuoted`, `.literal`, `.folded`) |
 | `node.mark` (start only) | `node.range` (`start` and `end`, each with `line`, `column` and a UTF-8 byte `offset`) |
@@ -37,7 +37,7 @@ a trait.
 | `Node("12", Tag(.implicit))` | `YAMLNode(plain: "12")` (`YAMLNode("12")` is the string `"12"`) |
 | `Node(pairs, tag)` | `YAMLNode(mapping: pairs.map { YAMLNode.Pair($0, $1) })` |
 | `YAMLDecoder().decode(T.self, from: string, userInfo:)` | `YAMLDecoder(userInfo:).decode(T.self, from: string)` |
-| `YAMLDecoder().decode(T.self, from: data)` | `YAMLDecoder().decode(T.self, from: data)` (any `Collection<UInt8>`, or a `Span<UInt8>`) |
+| `YAMLDecoder().decode(T.self, from: data)` | `YAMLDecoder().decode(T.self, from: data.span)` (a `Span<UInt8>`) |
 | `YAMLDecoder().decode(T.self, from: node)` | the same, with a `YAMLNode` |
 | `let encoder = YAMLEncoder(); encoder.options.sortKeys = true` | `var options = YAMLEmitter.Options(); options.sortKeys = true; YAMLEncoder(options: options)` |
 | `YamlError` (`.scanner`, `.parser`, `.composer`, …) | `YAMLError` with `kind`, `message`, `context`, `location` |
@@ -62,12 +62,10 @@ a trait.
 - **Errors while decoding.** A syntax error is a `YAMLError`. A shape error, or a duplicate key found while decoding,
   is a `DecodingError` whose `codingPath` points at the offending node; look the path up in the node tree to place it.
 - **Byte order marks.** UTF-8, UTF-16 and UTF-32 input, with or without a BOM, is read as is; no need to strip a
-  BOM first. `SourceLocation.offset` doesn't count it.
+  BOM first. `YAMLSourceLocation.offset` doesn't count it.
 - **Merge keys** (`<<`) are applied by `YAMLValue` and `YAMLDecoder` (`YAMLOptions.mergeKeys`), not in the node tree.
 
-## Name clashes
+## Names
 
-`YAML` exports `OrderedDictionary` and `SourceLocation`, which other modules export too: swift-collections,
-OpenAPIKit and swift-jsonpath have an `OrderedDictionary`, and Swift Testing has a `SourceLocation`. In a file that
-imports both, qualify the one you mean (`YAML.SourceLocation`), or let type inference pick it (`.object(.init(pairs))`
-instead of naming the dictionary).
+Every public type starts with `YAML` or is nested in one (`YAMLValue.Mapping`, `YAMLNode.Pair`), so `YAML` can be
+imported next to swift-collections, OpenAPIKit, swift-jsonpath or Swift Testing without a name clash.

@@ -39,16 +39,17 @@ public struct YAMLEmitter: Hashable, Sendable {
         /// Whether block sequences that are mapping values are indented (`key:\n  - a`) or not (`key:\n- a`).
         public var indentSequencesInMappings: Bool
         /// Overrides the style of every sequence and mapping; `nil` keeps each node's own.
-        public var collectionStyle: CollectionStyle?
-        /// The style of multi-line strings: ``ScalarStyle/literal`` (the default), ``ScalarStyle/folded`` or
-        /// ``ScalarStyle/doubleQuoted``.
-        public var multilineScalarStyle: ScalarStyle
+        public var collectionStyle: YAMLCollectionStyle?
+        /// The style of multi-line strings: ``YAMLScalarStyle/literal`` (the default), ``YAMLScalarStyle/folded`` or
+        /// ``YAMLScalarStyle/doubleQuoted``.
+        public var multilineScalarStyle: YAMLScalarStyle
 
         public init(
             indent: Int = 2, width: Int? = 80, allowUnicode: Bool = true, lineBreak: LineBreak = .lf,
             explicitStart: Bool = false, explicitEnd: Bool = false, version: YAMLVersion? = nil,
-            sortKeys: Bool = false, indentSequencesInMappings: Bool = false, collectionStyle: CollectionStyle? = nil,
-            multilineScalarStyle: ScalarStyle = .literal
+            sortKeys: Bool = false, indentSequencesInMappings: Bool = false,
+            collectionStyle: YAMLCollectionStyle? = nil,
+            multilineScalarStyle: YAMLScalarStyle = .literal
         ) {
             self.indent = indent
             self.width = width
@@ -105,9 +106,8 @@ public struct YAMLEmitter: Hashable, Sendable {
         return writer.text
     }
 
-    /// The node that represents `value`: strings, numbers, booleans and null become scalars with their standard tag
-    /// and canonical text.
-    public func represent(_ value: YAMLValue) -> YAMLNode {
+    /// The node that represents `value`, its collections in ``Options/collectionStyle``.
+    func represent(_ value: YAMLValue) -> YAMLNode {
         // Collections still being represented are kept on an explicit stack rather than the call stack, so no
         // nesting depth can overflow the thread's stack. Scalar children, the common case, are added in place.
         let style = options.collectionStyle ?? .block
@@ -214,7 +214,7 @@ public struct YAMLEmitter: Hashable, Sendable {
             }
         }
 
-        consuming func node(style: CollectionStyle) -> YAMLNode {
+        consuming func node(style: YAMLCollectionStyle) -> YAMLNode {
             var node =
                 isSequence ? YAMLNode(sequence: nodes, style: style) : YAMLNode(mapping: pairs, style: style)
             if let tag { node.tag = tag }
@@ -268,24 +268,13 @@ public struct YAMLEmitter: Hashable, Sendable {
 extension YAMLValue: CustomStringConvertible {
     /// The value as a YAML document, written with the default ``YAMLEmitter/Options``.
     public var description: String { YAMLEmitter().emit(self) }
-
-    /// The value as a YAML document.
-    public func yamlString(options: YAMLEmitter.Options = .default) -> String {
-        YAMLEmitter(options: options).emit(self)
-    }
 }
 
 extension YAMLNode {
-    /// The node as a YAML document.
-    public func yamlString(options: YAMLEmitter.Options = .default) throws(YAMLError) -> String {
-        try YAMLEmitter(options: options).emit(self)
-    }
-}
-
-extension YAMLDocument {
-    /// The document as YAML text, with its directives.
-    public func yamlString(options: YAMLEmitter.Options = .default) throws(YAMLError) -> String {
-        try YAMLEmitter(options: options).emit([self])
+    /// The node that represents `value`: strings, numbers, booleans and null become scalars with their standard tag
+    /// and canonical text, collections are block style, and a ``YAMLValue/tagged(_:_:)`` tag becomes the node's tag.
+    public init(_ value: YAMLValue) {
+        self = YAMLEmitter().represent(value)
     }
 }
 
@@ -306,7 +295,7 @@ private struct Writer {
     /// The last scalar may continue past a `---`-less next document (a plain or `|+` scalar).
     var openEnded = false
     var schema = YAMLSchema.core
-    var tagDirectives: [TagDirective] = []
+    var tagDirectives: [YAMLTagDirective] = []
     /// Anchors written in the current document and the node they name.
     var anchors: [String: YAMLNode] = [:]
     var flowLevel = 0
@@ -568,7 +557,7 @@ private struct Writer {
         }
     }
 
-    private func effectiveStyle(_ node: YAMLNode) -> CollectionStyle {
+    private func effectiveStyle(_ node: YAMLNode) -> YAMLCollectionStyle {
         options.collectionStyle ?? node.collectionStyle
     }
 
@@ -609,7 +598,7 @@ private struct Writer {
     func tagText(_ tag: YAMLTag) -> String {
         let raw = tag.rawValue
         if raw == "!" { return "!" }
-        for directive in tagDirectives + [TagDirective(handle: "!!", prefix: YAMLTag.standardPrefix)]
+        for directive in tagDirectives + [YAMLTagDirective(handle: "!!", prefix: YAMLTag.standardPrefix)]
         where raw.hasPrefix(directive.prefix) && raw.count > directive.prefix.count {
             return directive.handle + Self.escapeTag(String(raw.dropFirst(directive.prefix.count)), shorthand: true)
         }
@@ -657,7 +646,7 @@ private struct Writer {
     private func chooseStyle(
         _ text: String, node: YAMLNode, analysis: ScalarAnalysis, simpleKey: Bool
     )
-        -> ScalarStyle
+        -> YAMLScalarStyle
     {
         let flow = flowLevel > 0
         var style = node.scalarStyle

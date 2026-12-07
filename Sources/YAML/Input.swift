@@ -153,7 +153,7 @@ enum Input {
     }
 
     /// The line and column of a byte offset, counted from the start.
-    static func location(of offset: Int, in bytes: Span<UInt8>) -> SourceLocation {
+    static func location(of offset: Int, in bytes: Span<UInt8>) -> YAMLSourceLocation {
         var line = 1
         var column = 1
         var index = 0
@@ -167,7 +167,7 @@ enum Input {
             }
             index += 1
         }
-        return SourceLocation(offset: offset, line: line, column: column)
+        return YAMLSourceLocation(offset: offset, line: line, column: column)
     }
 
     static func hex(_ value: UInt32) -> String {

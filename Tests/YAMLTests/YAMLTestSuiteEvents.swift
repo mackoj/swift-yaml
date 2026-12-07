@@ -7,7 +7,7 @@ import YAML
 struct YAMLTestSuiteEvents {
     @Test(arguments: TestSuiteCase.all)
     func events(_ test: TestSuiteCase) {
-        var parser = YAMLParser(bytes: test.input)
+        var parser = YAMLParser(bytes: test.input.span)
         var events: [YAMLEvent] = []
         var failure: YAMLError?
         do {
