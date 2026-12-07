@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.0.0-rc.1
 
 Breaking: the public API is trimmed and renamed for 1.0 (#5, #6, #26). Every public type is nested in the `YAML`
 namespace, so the module adds a single name to a file that imports it and no longer clashes with swift-collections,
