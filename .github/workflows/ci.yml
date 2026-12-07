@@ -4,25 +4,59 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  # A new push to a pull request supersedes its last run; every commit on main keeps its own.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  changes:
+    name: Changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      swift: ${{ steps.filter.outputs.swift }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Does the change touch Swift?
+        id: filter
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          # A pull request that only changes prose, the site or the licence skips the Swift jobs. Everything else,
+          # and every push to main, runs them. docs/architecture-rules.md is generated and checked, so it counts.
+          if [ "$EVENT" != pull_request ]; then
+            echo "swift=true" >> "$GITHUB_OUTPUT"
+          elif git diff --name-only "$BASE" HEAD \
+            | grep -v '^docs/architecture-rules\.md$' \
+            | grep -qvE '(\.md$|^site/|^LICENSE$)'; then
+            echo "swift=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "swift=false" >> "$GITHUB_OUTPUT"
+          fi
+
   linux:
     name: Linux (Swift ${{ matrix.swift }})
+    needs: changes
+    if: needs.changes.outputs.swift == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
         swift: ["6.2", "6.3", "6.4"]
     container: swift:${{ matrix.swift }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
         with:
           persist-credentials: false
       - name: Build (warnings are errors)
@@ -36,14 +70,46 @@ jobs:
 
   macos:
     name: macOS (Xcode 26)
+    needs: changes
+    if: needs.changes.outputs.swift == 'true'
     runs-on: macos-26
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
         with:
           persist-credentials: false
+      - name: Toolchain version
+        id: toolchain
+        run: echo "hash=$(swift --version 2>&1 | shasum | cut -c1-12)" >> "$GITHUB_OUTPUT"
+      # The architecture rules build swift-llm-check and its dependencies, which change only with its
+      # Package.resolved: most of the job's time without a cache. Keyed on the toolchain, whose modules can't mix.
+      - name: Cache the architecture rules' build
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830  # v4.3.0
+        with:
+          path: Architecture/.build
+          key: architecture-${{ runner.os }}-${{ steps.toolchain.outputs.hash }}-${{ hashFiles('Architecture/Package.resolved') }}
       - name: Build (warnings are errors)
         run: swift build --build-tests
       - name: Test
         run: swift test
       - name: Architecture rules
         run: swift test --package-path Architecture
+
+  passed:
+    # The one check branch protection requires: it stays meaningful when the Swift jobs are skipped.
+    name: CI passed
+    needs: [changes, linux, macos]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every job succeeded or was skipped
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          for result in $RESULTS; do
+            case "$result" in
+              success | skipped) ;;
+              *) echo "A job ended with '$result'."; exit 1 ;;
+            esac
+          done

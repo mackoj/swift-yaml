@@ -1,0 +1,10 @@
+# Keeps the actions the workflows pin by commit up to date: a pull request per week at most, grouped.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
