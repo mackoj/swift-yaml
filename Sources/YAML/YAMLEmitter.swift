@@ -1,291 +1,284 @@
-/// Writes ``YAMLValue``s, ``YAMLNode``s and ``YAMLDocument``s as YAML text.
-///
-/// ```swift
-/// let yaml = YAMLEmitter().emit(["name": "swift-yaml", "tags": ["parser", "emitter"]])
-/// // name: swift-yaml
-/// // tags:
-/// // - parser
-/// // - emitter
-/// ```
-///
-/// Each scalar is written in the style its node asks for when that style can represent it, otherwise in the most
-/// readable style that can: plain, then single-quoted, then double-quoted with escapes. Strings that would read back
-/// as another type (`"true"`, `"1.0"`, `"~"`, also YAML 1.1's `"yes"` and `"2001-12-14"`) are quoted, so the output
-/// means the same to YAML 1.2 and YAML 1.1 readers. Multi-line strings use literal block scalars (`|`) where they can.
-public struct YAMLEmitter: Hashable, Sendable {
-    public struct Options: Hashable, Sendable {
-        public enum LineBreak: String, Hashable, Sendable {
-            case lf = "\n"
-            case crlf = "\r\n"
-            case cr = "\r"
-        }
-
-        /// Spaces per indentation level, 2 to 9.
-        public var indent: Int
-        /// The column after which long scalars and flow collections are wrapped at a space; `nil` never wraps.
-        public var width: Int?
-        /// Whether non-ASCII characters are written as is (`true`) or escaped in double-quoted scalars.
-        public var allowUnicode: Bool
-        public var lineBreak: LineBreak
-        /// Whether to start every document with `---` (later documents always start with it).
-        public var explicitStart: Bool
-        /// Whether to end every document with `...`.
-        public var explicitEnd: Bool
-        /// Writes a `%YAML` directive before every document.
-        public var version: YAMLVersion?
-        /// Whether to write mapping keys in ascending order (strings by code point, numbers numerically) instead of
-        /// the order of the mapping.
-        public var sortKeys: Bool
-        /// Whether block sequences that are mapping values are indented (`key:\n  - a`) or not (`key:\n- a`).
-        public var indentSequencesInMappings: Bool
-        /// Overrides the style of every sequence and mapping; `nil` keeps each node's own.
-        public var collectionStyle: CollectionStyle?
-        /// The style of multi-line strings: ``ScalarStyle/literal`` (the default), ``ScalarStyle/folded`` or
-        /// ``ScalarStyle/doubleQuoted``.
-        public var multilineScalarStyle: ScalarStyle
-
-        public init(
-            indent: Int = 2, width: Int? = 80, allowUnicode: Bool = true, lineBreak: LineBreak = .lf,
-            explicitStart: Bool = false, explicitEnd: Bool = false, version: YAMLVersion? = nil,
-            sortKeys: Bool = false, indentSequencesInMappings: Bool = false, collectionStyle: CollectionStyle? = nil,
-            multilineScalarStyle: ScalarStyle = .literal
-        ) {
-            self.indent = indent
-            self.width = width
-            self.allowUnicode = allowUnicode
-            self.lineBreak = lineBreak
-            self.explicitStart = explicitStart
-            self.explicitEnd = explicitEnd
-            self.version = version
-            self.sortKeys = sortKeys
-            self.indentSequencesInMappings = indentSequencesInMappings
-            self.collectionStyle = collectionStyle
-            self.multilineScalarStyle = multilineScalarStyle
-        }
-
-        public static let `default` = Options()
-    }
-
-    public var options: Options
-
-    public init(options: Options = .default) {
-        self.options = options
-    }
-
-    /// The YAML text of `value`, as a single document.
-    public func emit(_ value: YAMLValue) -> String {
-        var writer = Writer(options: options)
-        // Nodes made from values have valid anchors (none) and tags (escaped as needed), so this cannot fail.
-        try? writer.document(YAMLDocument(root: represent(value)), first: true)
-        return writer.text
-    }
-
-    /// The YAML text of `values`, one document each.
-    public func emit(documents values: [YAMLValue]) -> String {
-        var writer = Writer(options: options)
-        for (index, value) in values.enumerated() {
-            try? writer.document(YAMLDocument(root: represent(value)), first: index == 0)
-        }
-        return writer.text
-    }
-
-    /// The YAML text of `node`, as a single document.
+extension YAML {
+    /// Writes ``YAML/Value``s, ``YAML/Node``s and ``YAML/Document``s as YAML text.
     ///
-    /// - Throws: ``YAMLError`` with kind ``YAMLError/Kind/emitter`` if an anchor is not a valid anchor name.
-    public func emit(_ node: YAMLNode) throws(YAMLError) -> String {
-        var writer = Writer(options: options)
-        try writer.document(YAMLDocument(root: node), first: true)
-        return writer.text
-    }
-
-    /// The YAML text of a stream of documents, with their directives.
-    public func emit(_ documents: [YAMLDocument]) throws(YAMLError) -> String {
-        var writer = Writer(options: options)
-        for (index, document) in documents.enumerated() { try writer.document(document, first: index == 0) }
-        return writer.text
-    }
-
-    /// The node that represents `value`: strings, numbers, booleans and null become scalars with their standard tag
-    /// and canonical text.
-    public func represent(_ value: YAMLValue) -> YAMLNode {
-        // Collections still being represented are kept on an explicit stack rather than the call stack, so no
-        // nesting depth can overflow the thread's stack. Scalar children, the common case, are added in place.
-        let style = options.collectionStyle ?? .block
-        var next = value
-        var stack: [Representing] = []
-        while true {
-            // Represents `next`: a scalar is finished at once, a collection goes on the stack.
-            var finished: YAMLNode?
-            var tag: YAMLTag?
-            while case .tagged(let wrapper, let inner) = next {
-                // The outermost tag is the node's.
-                if tag == nil { tag = wrapper }
-                next = inner
+    /// ```swift
+    /// let yaml = YAML/Emitter().emit(["name": "swift-yaml", "tags": ["parser", "emitter"]])
+    /// // name: swift-yaml
+    /// // tags:
+    /// // - parser
+    /// // - emitter
+    /// ```
+    ///
+    /// Each scalar is written in the style its node asks for when that style can represent it, otherwise in the most
+    /// readable style that can: plain, then single-quoted, then double-quoted with escapes. Strings that would read back
+    /// as another type (`"true"`, `"1.0"`, `"~"`, also YAML 1.1's `"yes"` and `"2001-12-14"`) are quoted, so the output
+    /// means the same to YAML 1.2 and YAML 1.1 readers. Multi-line strings use literal block scalars (`|`) where they can.
+    public struct Emitter: Hashable, Sendable {
+        public struct Options: Hashable, Sendable {
+            public enum LineBreak: String, Hashable, Sendable {
+                case lf = "\n"
+                case crlf = "\r\n"
+                case cr = "\r"
             }
-            if var scalar = Self.scalarNode(next) {
-                if let tag { scalar.tag = tag }
-                finished = scalar
-            } else {
-                stack.append(Representing(next, tag: tag))
-            }
-            // Hands finished nodes to their parents until one has a child that is not a plain scalar.
-            while true {
-                if let node = finished.take() {
-                    guard !stack.isEmpty else { return node }
-                    stack[stack.count - 1].add(node)
-                }
-                guard let child = stack[stack.count - 1].addScalars() else {
-                    finished = stack.removeLast().node(style: style)
-                    continue
-                }
-                next = child
-                break
-            }
-        }
-    }
 
-    /// A sequence or mapping being represented: its children so far and the next one to represent.
-    private struct Representing {
-        let isSequence: Bool
-        let tag: YAMLTag?
-        let elements: [YAMLValue]
-        let keys: [YAMLValue]
-        let values: [YAMLValue]
-        var nodes: [YAMLNode] = []
-        var pairs: [YAMLNode.Pair] = []
-        var key: YAMLNode?
-        /// The position of the next child to add: elements in order, or keys and values alternating.
-        var position = 0
+            /// Spaces per indentation level, 2 to 9.
+            public var indent: Int
+            /// The column after which long scalars and flow collections are wrapped at a space; `nil` never wraps.
+            public var width: Int?
+            /// Whether non-ASCII characters are written as is (`true`) or escaped in double-quoted scalars.
+            public var allowUnicode: Bool
+            public var lineBreak: LineBreak
+            /// Whether to start every document with `---` (later documents always start with it).
+            public var explicitStart: Bool
+            /// Whether to end every document with `...`.
+            public var explicitEnd: Bool
+            /// Writes a `%YAML` directive before every document.
+            public var version: YAML.Version?
+            /// Whether to write mapping keys in ascending order (strings by code point, numbers numerically) instead of
+            /// the order of the mapping.
+            public var sortKeys: Bool
+            /// Whether block sequences that are mapping values are indented (`key:\n  - a`) or not (`key:\n- a`).
+            public var indentSequencesInMappings: Bool
+            /// Overrides the style of every sequence and mapping; `nil` keeps each node's own.
+            public var collectionStyle: YAML.CollectionStyle?
+            /// The style of multi-line strings: ``YAML/ScalarStyle/literal`` (the default), ``YAML/ScalarStyle/folded`` or
+            /// ``YAML/ScalarStyle/doubleQuoted``.
+            public var multilineScalarStyle: YAML.ScalarStyle
 
-        init(_ value: YAMLValue, tag: YAMLTag?) {
-            self.tag = tag
-            switch value {
-            case .sequence(let elements):
-                isSequence = true
-                self.elements = elements
-                keys = []
-                values = []
-                nodes.reserveCapacity(elements.count)
-            case .mapping(let entries):
-                isSequence = false
-                elements = []
-                keys = entries.keys
-                values = entries.values
-                pairs.reserveCapacity(entries.count)
-            default:
-                preconditionFailure("only collections are represented in steps")
+            public init(
+                indent: Int = 2, width: Int? = 80, allowUnicode: Bool = true, lineBreak: LineBreak = .lf,
+                explicitStart: Bool = false, explicitEnd: Bool = false, version: YAML.Version? = nil,
+                sortKeys: Bool = false, indentSequencesInMappings: Bool = false,
+                collectionStyle: YAML.CollectionStyle? = nil,
+                multilineScalarStyle: YAML.ScalarStyle = .literal
+            ) {
+                self.indent = indent
+                self.width = width
+                self.allowUnicode = allowUnicode
+                self.lineBreak = lineBreak
+                self.explicitStart = explicitStart
+                self.explicitEnd = explicitEnd
+                self.version = version
+                self.sortKeys = sortKeys
+                self.indentSequencesInMappings = indentSequencesInMappings
+                self.collectionStyle = collectionStyle
+                self.multilineScalarStyle = multilineScalarStyle
             }
+
+            public static let `default` = Options()
         }
 
-        /// Adds the children that are plain scalars, in place, up to the next one that is not, which it returns;
-        /// `.none` once every child is added.
+        public var options: Options
+
+        public init(options: Options = .default) {
+            self.options = options
+        }
+
+        /// The YAML text of `value`, as a single document.
+        public func emit(_ value: YAML.Value) -> String {
+            var writer = Writer(options: options)
+            // Nodes made from values have valid anchors (none) and tags (escaped as needed), so this cannot fail.
+            try? writer.document(YAML.Document(root: represent(value)), first: true)
+            return writer.text
+        }
+
+        /// The YAML text of `values`, one document each.
+        public func emit(documents values: [YAML.Value]) -> String {
+            var writer = Writer(options: options)
+            for (index, value) in values.enumerated() {
+                try? writer.document(YAML.Document(root: represent(value)), first: index == 0)
+            }
+            return writer.text
+        }
+
+        /// The YAML text of `node`, as a single document.
         ///
-        /// `.none`, not `nil`: `YAMLValue` is `ExpressibleByNilLiteral`, so `nil` would be `.some(.null)`.
-        mutating func addScalars() -> YAMLValue? {
-            if isSequence {
-                while position < elements.count {
-                    position += 1
-                    guard let node = YAMLEmitter.scalarNode(elements[position - 1]) else {
-                        return elements[position - 1]
+        /// - Throws: ``YAML/Error`` with kind ``YAML/Error/Kind/emitter`` if an anchor is not a valid anchor name.
+        public func emit(_ node: YAML.Node) throws(YAML.Error) -> String {
+            var writer = Writer(options: options)
+            try writer.document(YAML.Document(root: node), first: true)
+            return writer.text
+        }
+
+        /// The YAML text of a stream of documents, with their directives.
+        public func emit(_ documents: [YAML.Document]) throws(YAML.Error) -> String {
+            var writer = Writer(options: options)
+            for (index, document) in documents.enumerated() { try writer.document(document, first: index == 0) }
+            return writer.text
+        }
+
+        /// The node that represents `value`, its collections in ``Options/collectionStyle``.
+        func represent(_ value: YAML.Value) -> YAML.Node {
+            // Collections still being represented are kept on an explicit stack rather than the call stack, so no
+            // nesting depth can overflow the thread's stack. Scalar children, the common case, are added in place.
+            let style = options.collectionStyle ?? .block
+            var next = value
+            var stack: [Representing] = []
+            while true {
+                // Represents `next`: a scalar is finished at once, a collection goes on the stack.
+                var finished: YAML.Node?
+                var tag: YAML.Tag?
+                while case .tagged(let wrapper, let inner) = next {
+                    // The outermost tag is the node's.
+                    if tag == nil { tag = wrapper }
+                    next = inner
+                }
+                if var scalar = Self.scalarNode(next) {
+                    if let tag { scalar.tag = tag }
+                    finished = scalar
+                } else {
+                    stack.append(Representing(next, tag: tag))
+                }
+                // Hands finished nodes to their parents until one has a child that is not a plain scalar.
+                while true {
+                    if let node = finished.take() {
+                        guard !stack.isEmpty else { return node }
+                        stack[stack.count - 1].add(node)
                     }
-                    nodes.append(node)
+                    guard let child = stack[stack.count - 1].addScalars() else {
+                        finished = stack.removeLast().node(style: style)
+                        continue
+                    }
+                    next = child
+                    break
+                }
+            }
+        }
+
+        /// A sequence or mapping being represented: its children so far and the next one to represent.
+        private struct Representing {
+            let isSequence: Bool
+            let tag: YAML.Tag?
+            let elements: [YAML.Value]
+            let keys: [YAML.Value]
+            let values: [YAML.Value]
+            var nodes: [YAML.Node] = []
+            var pairs: [YAML.Node.Pair] = []
+            var key: YAML.Node?
+            /// The position of the next child to add: elements in order, or keys and values alternating.
+            var position = 0
+
+            init(_ value: YAML.Value, tag: YAML.Tag?) {
+                self.tag = tag
+                switch value {
+                case .sequence(let elements):
+                    isSequence = true
+                    self.elements = elements
+                    keys = []
+                    values = []
+                    nodes.reserveCapacity(elements.count)
+                case .mapping(let entries):
+                    isSequence = false
+                    elements = []
+                    keys = entries.keys
+                    values = entries.values
+                    pairs.reserveCapacity(entries.count)
+                default:
+                    preconditionFailure("only collections are represented in steps")
+                }
+            }
+
+            /// Adds the children that are plain scalars, in place, up to the next one that is not, which it returns;
+            /// `.none` once every child is added.
+            ///
+            /// `.none`, not `nil`: `YAML.Value` is `ExpressibleByNilLiteral`, so `nil` would be `.some(.null)`.
+            mutating func addScalars() -> YAML.Value? {
+                if isSequence {
+                    while position < elements.count {
+                        position += 1
+                        guard let node = YAML.Emitter.scalarNode(elements[position - 1]) else {
+                            return elements[position - 1]
+                        }
+                        nodes.append(node)
+                    }
+                    return .none
+                }
+                while position < 2 * keys.count {
+                    let isKey = position.isMultiple(of: 2)
+                    let index = position / 2
+                    position += 1
+                    guard let node = YAML.Emitter.scalarNode(isKey ? keys[index] : values[index]) else {
+                        return isKey ? keys[index] : values[index]
+                    }
+                    add(node)
                 }
                 return .none
             }
-            while position < 2 * keys.count {
-                let isKey = position.isMultiple(of: 2)
-                let index = position / 2
-                position += 1
-                guard let node = YAMLEmitter.scalarNode(isKey ? keys[index] : values[index]) else {
-                    return isKey ? keys[index] : values[index]
+
+            mutating func add(_ node: consuming YAML.Node) {
+                if isSequence {
+                    nodes.append(node)
+                } else if let key = key.take() {
+                    pairs.append(YAML.Node.Pair(key, node))
+                } else {
+                    key = node
                 }
-                add(node)
             }
-            return .none
-        }
 
-        mutating func add(_ node: consuming YAMLNode) {
-            if isSequence {
-                nodes.append(node)
-            } else if let key = key.take() {
-                pairs.append(YAMLNode.Pair(key, node))
-            } else {
-                key = node
+            consuming func node(style: YAML.CollectionStyle) -> YAML.Node {
+                var node =
+                    isSequence ? YAML.Node(sequence: nodes, style: style) : YAML.Node(mapping: pairs, style: style)
+                if let tag { node.tag = tag }
+                return node
             }
         }
 
-        consuming func node(style: CollectionStyle) -> YAMLNode {
-            var node =
-                isSequence ? YAMLNode(sequence: nodes, style: style) : YAMLNode(mapping: pairs, style: style)
-            if let tag { node.tag = tag }
-            return node
-        }
-    }
-
-    /// The node of a value that is neither a collection nor tagged; `nil` for one that is.
-    fileprivate static func scalarNode(_ value: YAMLValue) -> YAMLNode? {
-        switch value {
-        case .null: YAMLNode("null", tag: .null)
-        case .bool(let value): YAMLNode(value ? "true" : "false", tag: .bool)
-        case .int(let value): YAMLNode(String(value), tag: .int)
-        case .double(let value): YAMLNode(Self.text(of: value), tag: .float)
-        case .string(let value): YAMLNode(value, tag: .str)
-        case .sequence, .mapping, .tagged: nil
-        }
-    }
-
-    /// The canonical YAML text of a float: `.inf`, `-.inf`, `.nan`, or the shortest decimal that reads back exactly,
-    /// always with a `.` or an exponent so that it stays a float.
-    static func text(of value: Double) -> String {
-        if value.isNaN { return ".nan" }
-        if value.isInfinite { return value < 0 ? "-.inf" : ".inf" }
-        let text = String(value)
-        return text.contains(where: { $0 == "." || $0 == "e" }) ? text : text + ".0"
-    }
-
-    /// The order of ``Options/sortKeys``: numbers numerically, then strings by code point, then anything else by its
-    /// text.
-    static func precedes(_ lhs: YAMLNode, _ rhs: YAMLNode) -> Bool {
-        func rank(_ node: YAMLNode) -> Int {
-            switch node.tag {
-            case .null: 0
-            case .bool: 1
-            case .int, .float: 2
-            case .str: 3
-            default: 4
+        /// The node of a value that is neither a collection nor tagged; `nil` for one that is.
+        fileprivate static func scalarNode(_ value: YAML.Value) -> YAML.Node? {
+            switch value {
+            case .null: YAML.Node("null", tag: .null)
+            case .bool(let value): YAML.Node(value ? "true" : "false", tag: .bool)
+            case .int(let value): YAML.Node(String(value), tag: .int)
+            case .double(let value): YAML.Node(Self.text(of: value), tag: .float)
+            case .string(let value): YAML.Node(value, tag: .str)
+            case .sequence, .mapping, .tagged: nil
             }
         }
-        let (left, right) = (rank(lhs), rank(rhs))
-        if left != right { return left < right }
-        if left == 2, let l = lhs.scalar.flatMap(Double.init), let r = rhs.scalar.flatMap(Double.init) { return l < r }
-        if let l = lhs.scalar, let r = rhs.scalar {
-            return l.unicodeScalars.lexicographicallyPrecedes(r.unicodeScalars)
+
+        /// The canonical YAML text of a float: `.inf`, `-.inf`, `.nan`, or the shortest decimal that reads back exactly,
+        /// always with a `.` or an exponent so that it stays a float.
+        static func text(of value: Double) -> String {
+            if value.isNaN { return ".nan" }
+            if value.isInfinite { return value < 0 ? "-.inf" : ".inf" }
+            let text = String(value)
+            return text.contains(where: { $0 == "." || $0 == "e" }) ? text : text + ".0"
         }
-        return false
+
+        /// The order of ``Options/sortKeys``: numbers numerically, then strings by code point, then anything else by its
+        /// text.
+        static func precedes(_ lhs: YAML.Node, _ rhs: YAML.Node) -> Bool {
+            func rank(_ node: YAML.Node) -> Int {
+                switch node.tag {
+                case .null: 0
+                case .bool: 1
+                case .int, .float: 2
+                case .str: 3
+                default: 4
+                }
+            }
+            let (left, right) = (rank(lhs), rank(rhs))
+            if left != right { return left < right }
+            if left == 2, let l = lhs.scalar.flatMap(Double.init), let r = rhs.scalar.flatMap(Double.init) {
+                return l < r
+            }
+            if let l = lhs.scalar, let r = rhs.scalar {
+                return l.unicodeScalars.lexicographicallyPrecedes(r.unicodeScalars)
+            }
+            return false
+        }
     }
 }
 
-extension YAMLValue: CustomStringConvertible {
-    /// The value as a YAML document, written with the default ``YAMLEmitter/Options``.
-    public var description: String { YAMLEmitter().emit(self) }
-
-    /// The value as a YAML document.
-    public func yamlString(options: YAMLEmitter.Options = .default) -> String {
-        YAMLEmitter(options: options).emit(self)
-    }
+extension YAML.Value: CustomStringConvertible {
+    /// The value as a YAML document, written with the default ``YAML/Emitter/Options``.
+    public var description: String { YAML.Emitter().emit(self) }
 }
 
-extension YAMLNode {
-    /// The node as a YAML document.
-    public func yamlString(options: YAMLEmitter.Options = .default) throws(YAMLError) -> String {
-        try YAMLEmitter(options: options).emit(self)
-    }
-}
-
-extension YAMLDocument {
-    /// The document as YAML text, with its directives.
-    public func yamlString(options: YAMLEmitter.Options = .default) throws(YAMLError) -> String {
-        try YAMLEmitter(options: options).emit([self])
+extension YAML.Node {
+    /// The node that represents `value`: strings, numbers, booleans and null become scalars with their standard tag
+    /// and canonical text, collections are block style, and a ``YAML/Value/tagged(_:_:)`` tag becomes the node's tag.
+    public init(_ value: YAML.Value) {
+        self = YAML.Emitter().represent(value)
     }
 }
 
@@ -293,7 +286,7 @@ extension YAMLDocument {
 
 /// The text being written and the libyaml-style state that decides where whitespace and line breaks go.
 private struct Writer {
-    let options: YAMLEmitter.Options
+    let options: YAML.Emitter.Options
     let indentStep: Int
     /// The UTF-8 text written so far.
     var output: [UInt8] = []
@@ -305,13 +298,13 @@ private struct Writer {
     var indention = true
     /// The last scalar may continue past a `---`-less next document (a plain or `|+` scalar).
     var openEnded = false
-    var schema = YAMLSchema.core
-    var tagDirectives: [TagDirective] = []
+    var schema = YAML.Schema.core
+    var tagDirectives: [YAML.TagDirective] = []
     /// Anchors written in the current document and the node they name.
-    var anchors: [String: YAMLNode] = [:]
+    var anchors: [String: YAML.Node] = [:]
     var flowLevel = 0
 
-    init(options: YAMLEmitter.Options) {
+    init(options: YAML.Emitter.Options) {
         self.options = options
         indentStep = min(max(options.indent, 2), 9)
         output.reserveCapacity(1024)
@@ -380,7 +373,7 @@ private struct Writer {
 
     // MARK: Documents
 
-    mutating func document(_ document: YAMLDocument, first: Bool) throws(YAMLError) {
+    mutating func document(_ document: YAML.Document, first: Bool) throws(YAML.Error) {
         schema = document.schema
         tagDirectives = document.tagDirectives.filter { !($0.handle == "!" && $0.prefix == "!") }
         anchors = [:]
@@ -393,7 +386,7 @@ private struct Writer {
         }
         if let version {
             guard version.major == 1 else {
-                throw YAMLError(.emitter, "incompatible %YAML directive \(version)")
+                throw YAML.Error(.emitter, "incompatible %YAML directive \(version)")
             }
             put("%YAML \(version)")
             newline()
@@ -422,7 +415,7 @@ private struct Writer {
     }
 
     /// A root scalar must follow `---` when nothing else marks where it starts (an empty plain scalar).
-    private func needsExplicitStart(_ root: YAMLNode) -> Bool {
+    private func needsExplicitStart(_ root: YAML.Node) -> Bool {
         if case .scalar(let text) = root.content, text.isEmpty, root.tag != .str { return true }
         return false
     }
@@ -436,7 +429,7 @@ private struct Writer {
     /// reaches them, so what a child writes still depends on what came before it (the anchors written, the column),
     /// as in a recursive descent. The innermost frame is kept apart from its ancestors so that advancing it, the
     /// common case, mutates a local rather than an array element.
-    mutating func node(_ node: YAMLNode, indent: Int, root: Bool = false, simpleKey: Bool) throws(YAMLError) {
+    mutating func node(_ node: YAML.Node, indent: Int, root: Bool = false, simpleKey: Bool) throws(YAML.Error) {
         guard var current = try visit(node, indent: indent, root: root, simpleKey: simpleKey) else { return }
         var ancestors: [OpenCollection] = []
         while true {
@@ -461,13 +454,13 @@ private struct Writer {
     private struct OpenCollection {
         let isSequence: Bool
         let isFlow: Bool
-        let elements: [YAMLNode]
+        let elements: [YAML.Node]
         /// In the order to write them.
-        let pairs: [YAMLNode.Pair]
+        let pairs: [YAML.Node.Pair]
         /// Where block content nested in the collection starts.
         let indent: Int
         /// The collection itself if it has an anchor, to record once written so that later copies become aliases.
-        let anchored: YAMLNode?
+        let anchored: YAML.Node?
         /// The element or pair to write next.
         var index = 0
         /// For a mapping, `nil` until the key of the pair at `index` is written, then whether as an implicit key.
@@ -476,7 +469,7 @@ private struct Writer {
 
     /// Writes what comes before `collection`'s next child and returns that child, with the indentation its block
     /// content starts at and whether it is an implicit key; `nil` once every child is written.
-    private mutating func step(_ collection: inout OpenCollection) -> (YAMLNode, indent: Int, simpleKey: Bool)? {
+    private mutating func step(_ collection: inout OpenCollection) -> (YAML.Node, indent: Int, simpleKey: Bool)? {
         let indent = collection.indent
         let nested = indent + indentStep
         if collection.isSequence {
@@ -527,11 +520,11 @@ private struct Writer {
 
     /// Writes `node`'s alias or scalar, or the start of its collection, which it returns to be written on.
     private mutating func visit(
-        _ node: YAMLNode, indent: Int, root: Bool, simpleKey: Bool
-    ) throws(YAMLError) -> OpenCollection? {
+        _ node: YAML.Node, indent: Int, root: Bool, simpleKey: Bool
+    ) throws(YAML.Error) -> OpenCollection? {
         if let anchor = node.anchor {
             guard Self.isValidAnchor(anchor) else {
-                throw YAMLError(.emitter, "'\(anchor)' is not a valid anchor name")
+                throw YAML.Error(.emitter, "'\(anchor)' is not a valid anchor name")
             }
             if anchors[anchor] == node {
                 indicator("*" + anchor, needWhitespace: true)
@@ -568,22 +561,22 @@ private struct Writer {
         }
     }
 
-    private func effectiveStyle(_ node: YAMLNode) -> CollectionStyle {
+    private func effectiveStyle(_ node: YAML.Node) -> YAML.CollectionStyle {
         options.collectionStyle ?? node.collectionStyle
     }
 
-    private mutating func writeProperties(_ node: YAMLNode, implicitTag: YAMLTag?) {
+    private mutating func writeProperties(_ node: YAML.Node, implicitTag: YAML.Tag?) {
         if let anchor = node.anchor { indicator("&" + anchor, needWhitespace: true) }
         if node.tag != implicitTag { indicator(tagText(node.tag), needWhitespace: true) }
     }
 
-    private func ordered(_ pairs: [YAMLNode.Pair]) -> [YAMLNode.Pair] {
-        options.sortKeys ? pairs.sorted { YAMLEmitter.precedes($0.key, $1.key) } : pairs
+    private func ordered(_ pairs: [YAML.Node.Pair]) -> [YAML.Node.Pair] {
+        options.sortKeys ? pairs.sorted { YAML.Emitter.precedes($0.key, $1.key) } : pairs
     }
 
     /// Whether `key` can be written as an implicit key (`key: value`): an alias, an empty collection, or a short
     /// single-line scalar.
-    private func isSimpleKey(_ key: YAMLNode) -> Bool {
+    private func isSimpleKey(_ key: YAML.Node) -> Bool {
         if let anchor = key.anchor, anchors[anchor] == key { return true }
         switch key.content {
         case .scalar(let text):
@@ -606,10 +599,10 @@ private struct Writer {
     }
 
     /// How `tag` is written: with a `%TAG` handle or `!!` when a prefix matches, as a local `!tag`, or verbatim.
-    func tagText(_ tag: YAMLTag) -> String {
+    func tagText(_ tag: YAML.Tag) -> String {
         let raw = tag.rawValue
         if raw == "!" { return "!" }
-        for directive in tagDirectives + [TagDirective(handle: "!!", prefix: YAMLTag.standardPrefix)]
+        for directive in tagDirectives + [YAML.TagDirective(handle: "!!", prefix: YAML.Tag.standardPrefix)]
         where raw.hasPrefix(directive.prefix) && raw.count > directive.prefix.count {
             return directive.handle + Self.escapeTag(String(raw.dropFirst(directive.prefix.count)), shorthand: true)
         }
@@ -638,11 +631,11 @@ private struct Writer {
 
     // MARK: Scalars
 
-    private mutating func scalar(_ text: String, node: YAMLNode, indent: Int, simpleKey: Bool) throws(YAMLError) {
+    private mutating func scalar(_ text: String, node: YAML.Node, indent: Int, simpleKey: Bool) throws(YAML.Error) {
         let analysis = ScalarAnalysis(text, allowUnicode: options.allowUnicode)
         let style = chooseStyle(text, node: node, analysis: analysis, simpleKey: simpleKey)
         if let anchor = node.anchor { indicator("&" + anchor, needWhitespace: true) }
-        let implicitTag: YAMLTag? = style == .plain ? schema.resolve(plain: text) : .str
+        let implicitTag: YAML.Tag? = style == .plain ? schema.resolve(plain: text) : .str
         if node.tag != implicitTag { indicator(tagText(node.tag), needWhitespace: true) }
         let allowBreaks = !simpleKey
         switch style {
@@ -655,9 +648,9 @@ private struct Writer {
     }
 
     private func chooseStyle(
-        _ text: String, node: YAMLNode, analysis: ScalarAnalysis, simpleKey: Bool
+        _ text: String, node: YAML.Node, analysis: ScalarAnalysis, simpleKey: Bool
     )
-        -> ScalarStyle
+        -> YAML.ScalarStyle
     {
         let flow = flowLevel > 0
         var style = node.scalarStyle
@@ -681,10 +674,10 @@ private struct Writer {
 
     /// Whether writing `text` plain reads back with the node's tag, or with a tag we write anyway. A `!!str` that
     /// either YAML 1.2 or YAML 1.1 would resolve to something else must be quoted instead.
-    private func plainKeepsTag(_ text: String, node: YAMLNode) -> Bool {
+    private func plainKeepsTag(_ text: String, node: YAML.Node) -> Bool {
         if node.tag == .str {
             return !text.isEmpty && schema.resolve(plain: text) == .str
-                && YAMLSchema.core.resolve(plain: text) == .str && YAMLSchema.yaml11.resolve(plain: text) == .str
+                && YAML.Schema.core.resolve(plain: text) == .str && YAML.Schema.yaml11.resolve(plain: text) == .str
         }
         // A non-string tag is written explicitly unless the text resolves to it, and `!!null` may be empty.
         return !text.isEmpty || node.tag == .null

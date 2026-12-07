@@ -34,7 +34,7 @@ The library is pure. Read before you print, read input or reach for randomness.
 
 `library-performs-no-io`: swift-yaml is a pure library (CODING_STANDARDS.md, "Pure library"): callers pass data in and get values back, so the same document gives the same result on every platform and in every test. `print` writes to a host's standard output, `readLine` and `CommandLine` read the process's, and `random`, `shuffled` and `randomElement` make results differ from one run to the next.
 
-**How to fix:** Return the value, or report a problem as a thrown `YAMLError` with its kind and location. Take anything the caller knows as a parameter.
+**How to fix:** Return the value, or report a problem as a thrown `YAML.Error` with its kind and location. Take anything the caller knows as a parameter.
 
 Bad:
 
@@ -46,7 +46,7 @@ let pick = values.randomElement()
 Good:
 
 ```swift
-throw YAMLError(.composer, "unknown tag \(tag)", at: start)
+throw YAML.Error(.composer, "unknown tag \(tag)", at: start)
 ```
 
 ## models
@@ -55,38 +55,38 @@ Public types and concurrency. Read before you add or change a public type.
 
 ### A public type is a `struct` or an `enum`, never a `class` or an `actor`.
 
-`public-types-are-values`: Public types are values (CODING_STANDARDS.md, "Sendable value types"): a `YAMLValue` or a `YAMLNode` copied into another task cannot change under the caller, and tests compare whole values. A public class shares mutable state with every holder; turning it into a struct later breaks clients.
+`public-types-are-values`: Public types are values (CODING_STANDARDS.md, "Sendable value types"): a `YAML.Value` or a `YAML.Node` copied into another task cannot change under the caller, and tests compare whole values. A public class shares mutable state with every holder; turning it into a struct later breaks clients.
 
 **How to fix:** Make it a `struct` or an `enum`. Reference storage that a value type needs stays internal, like `EncodingBox` in `YAMLCoding.swift`.
 
 Bad:
 
 ```swift
-public final class YAMLNode {
+public final class Node {
 ```
 
 Good:
 
 ```swift
-public struct YAMLNode: Hashable, Sendable {
+public struct Node: Hashable, Sendable {
 ```
 
 ### A public struct or enum is declared `Sendable`, and `Hashable` unless it holds `any Sendable`.
 
-`public-types-are-hashable-and-sendable`: Public types are `Sendable` and `Hashable` (CODING_STANDARDS.md, "Sendable value types"): `Sendable` lets clients share a parsed document across tasks under Swift 6, and `Hashable` lets tests compare whole values and clients use them as keys. A missing conformance is a source break to add later, since a client cannot add it. `YAMLDecoder` and `YAMLEncoder` are `Sendable` only: their `userInfo` holds `any Sendable` values, which cannot be compared; the non-copyable `YAMLParser` cannot be either.
+`public-types-are-hashable-and-sendable`: Public types are `Sendable` and `Hashable` (CODING_STANDARDS.md, "Sendable value types"): `Sendable` lets clients share a parsed document across tasks under Swift 6, and `Hashable` lets tests compare whole values and clients use them as keys. A missing conformance is a source break to add later, since a client cannot add it. `YAML.Decoder` and `YAML.Encoder` are `Sendable` only: their `userInfo` holds `any Sendable` values, which cannot be compared; the non-copyable `YAML.Parser` cannot be either.
 
-**How to fix:** Declare both on the type itself, like its neighbours: `public struct YAMLTimestamp: Hashable, Sendable`. A generic type declares them conditionally in an extension, like `OrderedDictionary`. A type that cannot be `Hashable` is listed in `Detect.notHashable` with the reason, after review.
+**How to fix:** Declare both on the type itself, like its neighbours: `public struct Timestamp: Hashable, Sendable`. A generic type declares them conditionally in an extension, like `OrderedDictionary`. A type that cannot be `Hashable` is listed in `Detect.notHashable` with the reason, after review.
 
 Bad:
 
 ```swift
-public struct YAMLTimestamp: CustomStringConvertible {
+public struct Timestamp: CustomStringConvertible {
 ```
 
 Good:
 
 ```swift
-public struct YAMLTimestamp: Hashable, Sendable, CustomStringConvertible {
+public struct Timestamp: Hashable, Sendable, CustomStringConvertible {
 ```
 
 ### An `@unchecked Sendable` conformance has a comment that proves it safe.
@@ -116,7 +116,7 @@ Swift Testing, no silenced tests and no stubs. Read before you add, skip or mark
 
 `no-todo-stubs`: A stub compiles, so the build and the type checker call the work done, and it crashes the client that reaches it (CONSTRAINTS.md, "Floor"). An unfinished path that a test cannot reach is invisible until a user finds it.
 
-**How to fix:** Implement it, or throw a `YAMLError` for the case and test that it is thrown. Work left for later goes in a GitHub issue, not in the code.
+**How to fix:** Implement it, or throw a `YAML.Error` for the case and test that it is thrown. Work left for later goes in a GitHub issue, not in the code.
 
 Bad:
 
@@ -159,14 +159,14 @@ import Testing
 Bad:
 
 ```swift
-withKnownIssue { #expect(try YAMLValue(parsing: text) == expected) }
+withKnownIssue { #expect(try YAML.Value(parsing: text) == expected) }
 ```
 
 Good:
 
 ```swift
 withKnownIssue("Tabs before a flow indicator are rejected (mackoj/swift-yaml#12)") {
-    #expect(try YAMLValue(parsing: text) == expected)
+    #expect(try YAML.Value(parsing: text) == expected)
 }
 ```
 

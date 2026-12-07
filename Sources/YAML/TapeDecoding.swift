@@ -1,9 +1,9 @@
-/// A document's nodes as one flat array in document order, for ``YAMLDecoder`` to decode from without composing a
-/// ``YAMLNode`` tree: no array per collection, and a mapping is searched in place instead of being copied into a
+/// A document's nodes as one flat array in document order, for ``YAML/Decoder`` to decode from without composing a
+/// ``YAML/Node`` tree: no array per collection, and a mapping is searched in place instead of being copied into a
 /// dictionary. A collection's entry is followed by its children's and records where its subtree ends, so a decoder
 /// skips a value it does not read in one step.
 ///
-/// Only plain documents take this path: one with an alias, or a merge key while ``YAMLOptions/mergeKeys`` is on, is
+/// Only plain documents take this path: one with an alias, or a merge key while ``YAML/Options/mergeKeys`` is on, is
 /// composed as before, and so is one that fails to parse, so that the error is the composer's.
 final class DecodingTape {
     struct Entry {
@@ -12,11 +12,11 @@ final class DecodingTape {
         let kind: Kind
         /// The scalar's text; empty for a collection.
         let text: String
-        let tag: YAMLTag
+        let tag: YAML.Tag
         let anchor: String?
-        let scalarStyle: ScalarStyle
-        let collectionStyle: CollectionStyle
-        var range: SourceRange
+        let scalarStyle: YAML.ScalarStyle
+        let collectionStyle: YAML.CollectionStyle
+        var range: YAML.SourceRange
         /// The number of children: elements, or keys and values.
         var count = 0
         /// The index just past the entry's subtree.
@@ -24,10 +24,10 @@ final class DecodingTape {
     }
 
     let entries: [Entry]
-    let schema: YAMLSchema
+    let schema: YAML.Schema
 
     /// The tape of the only document `parser` reads, or `nil` when the document is to be composed instead.
-    init?(_ parser: consuming YAMLParser, options: YAMLOptions) {
+    init?(_ parser: consuming YAML.Parser, options: YAML.Options) {
         var parser = parser
         guard let (entries, schema) = try? Self.read(&parser, options: options) else { return nil }
         self.entries = entries
@@ -35,8 +35,8 @@ final class DecodingTape {
     }
 
     private static func read(
-        _ parser: inout YAMLParser, options: YAMLOptions
-    ) throws(YAMLError) -> (entries: [Entry], schema: YAMLSchema)? {
+        _ parser: inout YAML.Parser, options: YAML.Options
+    ) throws(YAML.Error) -> (entries: [Entry], schema: YAML.Schema)? {
         var event = try parser.next()
         if case .streamStart? = event?.kind { event = try parser.next() }
         // A stream without a document decodes as a null, which the composed path already handles.
@@ -50,7 +50,7 @@ final class DecodingTape {
             if let parent = open.last, !event.isEnd { entries[parent].count += 1 }
             switch event.kind {
             case .scalar(let text, let style, let anchor, let explicitTag):
-                let tag: YAMLTag
+                let tag: YAML.Tag
                 if let explicitTag, explicitTag != .nonSpecific {
                     tag = explicitTag
                 } else if explicitTag == nil, style == .plain {
@@ -78,7 +78,7 @@ final class DecodingTape {
             case .sequenceEnd, .mappingEnd:
                 guard let index = open.popLast() else { return nil }
                 entries[index].next = entries.count
-                entries[index].range = SourceRange(start: entries[index].range.start, end: event.range.end)
+                entries[index].range = YAML.SourceRange(start: entries[index].range.start, end: event.range.end)
             default:
                 // An alias, or anything the composer would reject.
                 return nil
@@ -91,25 +91,25 @@ final class DecodingTape {
     }
 
     /// The node the composer makes of the subtree at `index`, built with an explicit stack.
-    func node(at index: Int) -> YAMLNode {
+    func node(at index: Int) -> YAML.Node {
         let entry = entries[index]
         guard entry.kind != .scalar else { return scalarNode(entry) }
-        var stack: [(index: Int, children: [YAMLNode])] = []
+        var stack: [(index: Int, children: [YAML.Node])] = []
         var position = index
         while true {
             while let top = stack.last, position == entries[top.index].next {
                 let collection = entries[top.index]
                 let children = stack.removeLast().children
-                let content: YAMLNode.Content
+                let content: YAML.Node.Content
                 if collection.kind == .sequence {
                     content = .sequence(children)
                 } else {
                     content = .mapping(
                         stride(from: 0, to: children.count - 1, by: 2).map {
-                            YAMLNode.Pair(children[$0], children[$0 + 1])
+                            YAML.Node.Pair(children[$0], children[$0 + 1])
                         })
                 }
-                let node = YAMLNode(
+                let node = YAML.Node(
                     content, tag: collection.tag, anchor: collection.anchor,
                     collectionStyle: collection.collectionStyle,
                     range: collection.range)
@@ -127,14 +127,14 @@ final class DecodingTape {
         }
     }
 
-    private func scalarNode(_ entry: Entry) -> YAMLNode {
-        YAMLNode(
+    private func scalarNode(_ entry: Entry) -> YAML.Node {
+        YAML.Node(
             .scalar(entry.text), tag: entry.tag, anchor: entry.anchor, scalarStyle: entry.scalarStyle,
             range: entry.range)
     }
 }
 
-extension YAMLEvent {
+extension YAML.Event {
     fileprivate var isEnd: Bool {
         switch kind {
         case .sequenceEnd, .mappingEnd: true
@@ -176,7 +176,7 @@ struct TapeDecoder: Decoder {
 
     func decodeValue<T: Decodable>(_ type: T.Type) throws -> T {
         // The types `NodeDecoder` reads from the node itself.
-        if T.self == YAMLNode.self || T.self == YAMLValue.self || T.self == YAMLTimestamp.self
+        if T.self == YAML.Node.self || T.self == YAML.Value.self || T.self == YAML.Timestamp.self
             || T.self == [UInt8].self
         {
             return try composed.decodeValue(type)
@@ -385,7 +385,7 @@ struct UnkeyedTapeContainer: UnkeyedDecodingContainer {
                 DecodingError.Context(
                     codingPath: codingPath + [AnyCodingKey(currentIndex)],
                     debugDescription: "the sequence has only \(elementCount) elements",
-                    underlyingError: YAMLError(
+                    underlyingError: YAML.Error(
                         .constructor, "the sequence has only \(elementCount) elements",
                         at: decoder.tape.entries[decoder.index].range.start)))
         }

@@ -2,7 +2,7 @@
 // cases come from Markus Kuhn's UTF-8 decoder stress test.
 //
 // libyaml calls its reader (`yaml_parser_update_buffer`) directly; swift-yaml's reader (`Input`) is internal, so each
-// sequence is checked through `YAMLDocument.parse(bytes:)`. Valid sequences are put in a comment (`# …`), where any
+// sequence is checked through `YAML.Document.parse(bytes:)`. Valid sequences are put in a comment (`# …`), where any
 // `c-printable` character may appear (YAML 1.2 §5.1, §6.6), so a rejection can only come from the reader.
 
 import Testing
@@ -131,7 +131,7 @@ struct LibYAMLReaderTests {
     func utf8Sequence(_ test: Sequences) {
         for sequence in test.sequences {
             let bytes = Array("# ".utf8) + sequence
-            let error = Result { () throws(YAMLError) in try YAMLDocument.parse(bytes: bytes) }.failure
+            let error = Result { () throws(YAML.Error) in try YAML.Document.parse(bytes: bytes.span) }.failure
             if test.isValid {
                 #expect(error == nil, "rejected \(hex(sequence)): \(String(describing: error))")
             } else {
@@ -154,7 +154,7 @@ struct LibYAMLReaderTests {
     // libyaml: check_boms
     @Test(arguments: boms)
     func bom(_ title: String, _ bytes: [UInt8]) throws {
-        #expect(try YAMLValue(parsing: bytes) == .string(Self.bomOriginal), "\(title)")
+        #expect(try YAML.Value(parsing: bytes.span) == .string(Self.bomOriginal), "\(title)")
     }
 
     /// libyaml's `LONG`: the number of characters in the long streams.
@@ -167,13 +167,13 @@ struct LibYAMLReaderTests {
     // libyaml: check_long_utf8
     @Test func longUTF8() throws {
         let bytes: [UInt8] = [0xEF, 0xBB, 0xBF] + Array(Self.longText.utf8)
-        #expect(try YAMLValue(parsing: bytes) == .string(Self.longText))
+        #expect(try YAML.Value(parsing: bytes.span) == .string(Self.longText))
     }
 
     // libyaml: check_long_utf16
     @Test func longUTF16() throws {
         let bytes: [UInt8] = [0xFF, 0xFE] + Self.longText.utf16.flatMap { [UInt8($0 & 0xFF), UInt8($0 >> 8)] }
-        #expect(try YAMLValue(parsing: bytes) == .string(Self.longText))
+        #expect(try YAML.Value(parsing: bytes.span) == .string(Self.longText))
     }
 }
 

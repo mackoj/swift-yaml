@@ -2,33 +2,65 @@
 
 ## Unreleased
 
+Breaking: the public API is trimmed and renamed for 1.0 (#5, #6, #26). Every public type is nested in the `YAML`
+namespace, so the module adds a single name to a file that imports it and no longer clashes with swift-collections,
+OpenAPIKit, swift-jsonpath, Swift Testing or Yams. `docs/migrating-from-yams.md` has the full table of names.
+
+### Renamed
+
+- `YAMLValue`, `YAMLNode`, `YAMLDocument`, `YAMLDecoder`, `YAMLEncoder`, `YAMLEmitter`, `YAMLParser`, `YAMLEvent`,
+  `YAMLError`, `YAMLTag`, `YAMLSchema`, `YAMLOptions`, `YAMLLimits`, `YAMLVersion` and `YAMLTimestamp` →
+  `YAML.Value`, `YAML.Node`, `YAML.Document`, `YAML.Decoder`, `YAML.Encoder`, `YAML.Emitter`, `YAML.Parser`,
+  `YAML.Event`, `YAML.Error`, `YAML.Tag`, `YAML.Schema`, `YAML.Options`, `YAML.Limits`, `YAML.Version` and
+  `YAML.Timestamp`.
+- `SourceLocation`, `SourceRange`, `ScalarStyle`, `CollectionStyle` and `TagDirective` → `YAML.SourceLocation`,
+  `YAML.SourceRange`, `YAML.ScalarStyle`, `YAML.CollectionStyle` and `YAML.TagDirective`.
+- `OrderedDictionary<YAMLValue, YAMLValue>` → `YAML.Value.Mapping`, no longer generic.
+- `YAMLEmitter().represent(value)` → `YAML.Node(value)`.
+- `YAMLParser(_:limits:lenientFlowIndentation:)` → `YAML.Parser(_:options:)`, taking `YAML.Options` like every other
+  entry point.
+
+### Removed
+
+- The `some Collection<UInt8>` overloads of `YAMLDocument.parse(bytes:)` and `parseAll(bytes:)`,
+  `YAMLValue(parsing:)` and `parseAll(bytes:)`, `YAMLDecoder.decode(_:from:)` and `YAMLParser(bytes:)`. Pass
+  `array.span` or `data.span` to the `Span<UInt8>` overloads.
+- `yamlString(options:)` on `YAMLValue`, `YAMLNode` and `YAMLDocument`: use `YAMLEmitter(options:).emit(_:)`.
+- `YAMLParser.events(in:)`: loop over `next()`.
+- The `[YAMLNode.Pair]` subscript (`node.mapping?["key"]`): use `node["key"]`.
+- `OrderedDictionary`'s `mapValues`, `compactMapValues`, `filter`, `dictionary` and `Codable` conformance.
+- Initializers of types that only the library builds: `YAMLEvent`, `SourceLocation`, `SourceRange`,
+  `YAMLTag.init(_:)` (`init(rawValue:)` and string literals remain), and `SourceLocation.origin`.
+- `YAMLTag.standardPrefix`, `YAMLTag.standard(_:)` and `YAMLParser.documentVersion` (the `documentStart` event
+  carries the version).
+
 ### Added
 
-- `YAMLEncoder.nilEncoding`: `.omit`, the default and what synthesized conformances do, leaves a `nil` optional
-  property out; `.null` writes it as `null`, as swift-serialization's `@CommonCodable` does.
-- `YAMLDecoder`'s `DecodingError`s carry a `YAMLError` as their context's `underlyingError`, with the location of the
+- `YAML.Encoder.nilEncoding`, also an `init` parameter: `.omit`, the default and what synthesized conformances do,
+  leaves a `nil` optional property out; `.null` writes it as `null`, as swift-serialization's `@CommonCodable` does.
+- `YAML.Decoder`'s `DecodingError`s carry a `YAML.Error` as their context's `underlyingError`, with the location of the
   node at fault, so a caller reads it without parsing the debug description. The messages are unchanged.
 
 ### Performance
 
 Numbers are p50 on the 1.3 MB catalogue of `Benchmarks/`, before → after.
 
-- `OrderedDictionary` is `@inlinable`, so code in another module, where `YAMLValue` mappings are read and built, is
+- `YAML.Value.Mapping` is `@inlinable`, so code in another module, where `YAML.Value` mappings are read and built, is
   specialized instead of running generic code that boxes keys and values. Reading three entries of each book from
   another module: 4.7 ms / 90k allocations → 0.52 ms / 0. Building the book mappings: 48.8 ms / 550k → 6.7 ms / 55k.
-- `YAMLDecoder` and `YAMLEncoder` build a coding path only when something reads it, usually an error: a container
+- `YAML.Decoder` and `YAML.Encoder` build a coding path only when something reads it, usually an error: a container
   builds its own once and its entries share it. Decoding the catalogue, parsing included: 140.5 ms / 875k
   allocations → 129.0 ms / 785k.
-- `YAMLEncoder` builds its nodes in one arena: containers refer to their node by index, an entry or element that
+- `YAML.Encoder` builds its nodes in one arena: containers refer to their node by index, an entry or element that
   encodes as a single node is stored in place, mappings and sequences start with room for 8 entries, and keyed and
   unkeyed containers encode scalars directly. It used to allocate an object per value and copy a mapping's entries
   each time it added one. Encoding the catalogue to nodes: 159.3 ms / 615k allocations → 41.7 ms / 205k; to text:
   291.2 ms / 1.47M → 178.8 ms / 1.06M.
-- `YAMLEmitter` writes UTF-8 bytes rather than appending to a `String` one Unicode scalar at a time, folds plain,
+- `YAML.Emitter` writes UTF-8 bytes rather than appending to a `String` one Unicode scalar at a time, folds plain,
   single-quoted and block scalars over their bytes, analyses scalars without copying them into an array, and resolves
   a string against the schemas only when its first character could start another type. Same output, byte for byte.
   Emitting the catalogue: 143.8 ms / 880k allocations → 68.0 ms / 210k; encoding it to text: 178.8 ms → 99.2 ms.
-- `YAMLDecoder` decodes text and bytes from a flat array of the document's nodes rather than a composed `YAMLNode`
+- `YAML.Decoder` decodes text and bytes from a flat array of the document's nodes rather than a composed `YAML.Node`
   tree: no array per collection, and a mapping's keys are compared in place rather than copied into a dictionary
   (one is built past 8 keys). A document with an alias, or a merge key, is still composed, and so is one that fails,
   so values and errors are the same. Decoding the catalogue from text: 129.0 ms / 785k allocations → 93.3 ms / 541k.

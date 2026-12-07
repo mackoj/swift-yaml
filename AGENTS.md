@@ -1,6 +1,6 @@
 # Agent notes
 
-`swift-yaml` is a Swift library, not an app: a complete YAML 1.2 implementation (RFC 9512) — scanner, event parser, composer to a node graph, schema resolution, an order-preserving `YAMLValue`, an emitter and a Codable bridge. Pure Swift with no imports at all; the dependency budget is in `Package.swift`, usage in `README.md`.
+`swift-yaml` is a Swift library, not an app: a complete YAML 1.2 implementation (RFC 9512) — scanner, event parser, composer to a node graph, schema resolution, an order-preserving `YAML.Value`, an emitter and a Codable bridge. Pure Swift with no imports at all; the dependency budget is in `Package.swift`, usage in `README.md`.
 
 Read `CONSTRAINTS.md` before writing code. Do not weaken it to make a change pass.
 
@@ -14,7 +14,7 @@ Read `CONSTRAINTS.md` before writing code. Do not weaken it to make a change pas
 - **Smallest diff.** Every changed line traces to the request. Match the surrounding file's idioms.
 
 ## Layers
-`Input` (encoding detection, UTF-16/32 → UTF-8) → `Scanner` (tokens) → `YAMLParser` (events) → `Composer` (`YAMLNode` graph, anchors, aliases, tags) → `Constructor` in `YAMLValue.swift` (schema resolution, merge keys, duplicate keys) → `YAMLValue`. `YAMLEmitter` writes nodes or values back; `YAMLCoding.swift` bridges Codable over nodes, and `TapeDecoding.swift` decodes text from a flat tape of events without composing nodes; `Fragment.swift` evaluates RFC 9512 fragments.
+`Input` (encoding detection, UTF-16/32 → UTF-8) → `Scanner` (tokens) → `YAML.Parser` (events) → `Composer` (`YAML.Node` graph, anchors, aliases, tags) → `Constructor` in `YAMLValue.swift` (schema resolution, merge keys, duplicate keys) → `YAML.Value`. `YAML.Emitter` writes nodes or values back; `YAMLCoding.swift` bridges Codable over nodes, and `TapeDecoding.swift` decodes text from a flat tape of events without composing nodes; `Fragment.swift` evaluates RFC 9512 fragments.
 
 ## Docs travel with code
 `README.md` is the user documentation and DocC comments are the API reference (Swift Package Index builds docs for `YAML`, see `.spi.yml`). In the same change as any API or behaviour change, update the doc comment of every public declaration you touch and every README section the change affects (`grep -n "<Symbol>" README.md`). Keep README snippets compiling: `Tests/YAMLTests/ReadmeTests.swift` mirrors them.

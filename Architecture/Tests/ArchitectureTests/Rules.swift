@@ -37,7 +37,7 @@ extension Rule {
             and `random`, `shuffled` and `randomElement` make results differ from one run to the next.
             """,
         howToFix: """
-            Return the value, or report a problem as a thrown `YAMLError` with its kind and \
+            Return the value, or report a problem as a thrown `YAML.Error` with its kind and \
             location. Take anything the caller knows as a parameter.
             """,
         badExample: """
@@ -45,7 +45,7 @@ extension Rule {
             let pick = values.randomElement()
             """,
         goodExample: """
-            throw YAMLError(.composer, "unknown tag \\(tag)", at: start)
+            throw YAML.Error(.composer, "unknown tag \\(tag)", at: start)
             """
     )
 
@@ -54,7 +54,7 @@ extension Rule {
         title: "A public type is a `struct` or an `enum`, never a `class` or an `actor`.",
         category: .models,
         rationale: """
-            Public types are values (CODING_STANDARDS.md, "Sendable value types"): a `YAMLValue` or a `YAMLNode` \
+            Public types are values (CODING_STANDARDS.md, "Sendable value types"): a `YAML.Value` or a `YAML.Node` \
             copied into another task cannot change under the caller, and tests compare whole values. A public \
             class shares mutable state with every holder; turning it into a struct later breaks clients.
             """,
@@ -62,8 +62,8 @@ extension Rule {
             Make it a `struct` or an `enum`. Reference storage that a value type needs stays internal, like \
             `EncodingBox` in `YAMLCoding.swift`.
             """,
-        badExample: "public final class YAMLNode {",
-        goodExample: "public struct YAMLNode: Hashable, Sendable {"
+        badExample: "public final class Node {",
+        goodExample: "public struct Node: Hashable, Sendable {"
     )
 
     static let publicTypesAreHashableAndSendable = Rule(
@@ -74,16 +74,16 @@ extension Rule {
             Public types are `Sendable` and `Hashable` (CODING_STANDARDS.md, "Sendable value types"): `Sendable` \
             lets clients share a parsed document across tasks under Swift 6, and `Hashable` lets tests \
             compare whole values and clients use them as keys. A missing conformance is a source break to add \
-            later, since a client cannot add it. `YAMLDecoder` and `YAMLEncoder` are `Sendable` only: \
-            their `userInfo` holds `any Sendable` values, which cannot be compared; the non-copyable `YAMLParser` cannot be either.
+            later, since a client cannot add it. `YAML.Decoder` and `YAML.Encoder` are `Sendable` only: \
+            their `userInfo` holds `any Sendable` values, which cannot be compared; the non-copyable `YAML.Parser` cannot be either.
             """,
         howToFix: """
-            Declare both on the type itself, like its neighbours: `public struct YAMLTimestamp: Hashable, Sendable`. \
+            Declare both on the type itself, like its neighbours: `public struct Timestamp: Hashable, Sendable`. \
             A generic type declares them conditionally in an extension, like `OrderedDictionary`. A type that cannot \
             be `Hashable` is listed in `Detect.notHashable` with the reason, after review.
             """,
-        badExample: "public struct YAMLTimestamp: CustomStringConvertible {",
-        goodExample: "public struct YAMLTimestamp: Hashable, Sendable, CustomStringConvertible {"
+        badExample: "public struct Timestamp: CustomStringConvertible {",
+        goodExample: "public struct Timestamp: Hashable, Sendable, CustomStringConvertible {"
     )
 
     static let uncheckedSendableExplainsItself = Rule(
@@ -116,7 +116,7 @@ extension Rule {
             user finds it.
             """,
         howToFix: """
-            Implement it, or throw a `YAMLError` for the case and test \
+            Implement it, or throw a `YAML.Error` for the case and test \
             that it is thrown. Work left for later goes in a GitHub issue, not in the code.
             """,
         badExample: #"case .flowMapping: fatalError("TODO: flow mappings")"#,
@@ -156,10 +156,10 @@ extension Rule {
             (CONSTRAINTS.md, "Floor").
             """,
         howToFix: "Pass the reason as the first argument, with the GitHub issue that tracks it.",
-        badExample: #"withKnownIssue { #expect(try YAMLValue(parsing: text) == expected) }"#,
+        badExample: #"withKnownIssue { #expect(try YAML.Value(parsing: text) == expected) }"#,
         goodExample: """
             withKnownIssue("Tabs before a flow indicator are rejected (mackoj/swift-yaml#12)") {
-                #expect(try YAMLValue(parsing: text) == expected)
+                #expect(try YAML.Value(parsing: text) == expected)
             }
             """
     )

@@ -1,10 +1,10 @@
 import Testing
 import YAML
 
-@Suite("YAMLValue")
+@Suite("YAML.Value")
 struct YAMLValueTests {
     @Test func coreSchemaResolvesPlainScalars() throws {
-        let value = try YAMLValue(
+        let value = try YAML.Value(
             parsing: """
                 - ~
                 - null
@@ -40,7 +40,7 @@ struct YAMLValueTests {
     }
 
     @Test func yaml11SchemaIsUsedForYAML11Documents() throws {
-        let value = try YAMLValue(
+        let value = try YAML.Value(
             parsing: """
                 %YAML 1.1
                 ---
@@ -53,23 +53,23 @@ struct YAMLValueTests {
         #expect(value[4] == .int(1000))
         #expect(value[5] == .int(685_230))
         #expect(value[6] == .double(90.5))
-        #expect(value[7]?.timestampValue == YAMLTimestamp(year: 2001, month: 12, day: 14))
+        #expect(value[7]?.timestampValue == YAML.Timestamp(year: 2001, month: 12, day: 14))
         #expect(value[8] == .string("="))
     }
 
     @Test func jsonSchemaRejectsNonJSONPlainScalars() {
-        #expect(throws: YAMLError.self) { try YAMLValue(parsing: "[1, abc]", options: .init(schema: .json)) }
+        #expect(throws: YAML.Error.self) { try YAML.Value(parsing: "[1, abc]", options: .init(schema: .json)) }
         #expect(
-            (try? YAMLValue(parsing: "[1, -2.5e3, true, null]", options: .init(schema: .json)))
+            (try? YAML.Value(parsing: "[1, -2.5e3, true, null]", options: .init(schema: .json)))
                 == [1, -2500.0, true, nil])
     }
 
     @Test func failsafeSchemaKeepsStrings() throws {
-        #expect(try YAMLValue(parsing: "[1, true, ~]", options: .init(schema: .failsafe)) == ["1", "true", "~"])
+        #expect(try YAML.Value(parsing: "[1, true, ~]", options: .init(schema: .failsafe)) == ["1", "true", "~"])
     }
 
     @Test func mergeKeys() throws {
-        let value = try YAMLValue(
+        let value = try YAML.Value(
             parsing: """
                 base: &base {a: 1, b: 2}
                 other: &other {b: 3, c: 4}
@@ -80,61 +80,61 @@ struct YAMLValueTests {
         let merged = try #require(value["merged"]?.mappingValue)
         #expect(merged == ["a": 1, "b": 2, "c": 5])
         #expect(merged.keys == ["a", "b", "c"])
-        #expect(try YAMLValue(parsing: "<<: {a: 1}", options: .init(mergeKeys: false)) == ["<<": ["a": 1]])
+        #expect(try YAML.Value(parsing: "<<: {a: 1}", options: .init(mergeKeys: false)) == ["<<": ["a": 1]])
     }
 
     @Test func equalityIgnoresMappingOrderAtEveryLevel() throws {
-        let lhs = try YAMLValue(parsing: "{? [1, {a: 1, b: 2}]: x, ? {k: v}: y, s: !t {c: 1, d: 2}}")
-        let rhs = try YAMLValue(parsing: "{s: !t {d: 2, c: 1}, ? {k: v}: y, ? [1, {b: 2, a: 1}]: x}")
+        let lhs = try YAML.Value(parsing: "{? [1, {a: 1, b: 2}]: x, ? {k: v}: y, s: !t {c: 1, d: 2}}")
+        let rhs = try YAML.Value(parsing: "{s: !t {d: 2, c: 1}, ? {k: v}: y, ? [1, {b: 2, a: 1}]: x}")
         #expect(lhs == rhs)
         #expect(lhs.hashValue == rhs.hashValue)
-        #expect(try lhs != YAMLValue(parsing: "{? [1, {a: 1, b: 3}]: x, ? {k: v}: y, s: !t {c: 1, d: 2}}"))
-        #expect(try lhs != YAMLValue(parsing: "{? [1, {a: 1, b: 2}]: x, ? {k: v}: z, s: !t {c: 1, d: 2}}"))
-        #expect(try lhs != YAMLValue(parsing: "{? [1, {a: 1, b: 2}]: x, ? {k: v}: y, s: !u {c: 1, d: 2}}"))
-        #expect(try YAMLValue(parsing: "[1, [2]]") != YAMLValue(parsing: "[1, 2]"))
-        #expect(try YAMLValue(parsing: "{a: .nan}") == YAMLValue(parsing: "{a: .nan}"))
+        #expect(try lhs != YAML.Value(parsing: "{? [1, {a: 1, b: 3}]: x, ? {k: v}: y, s: !t {c: 1, d: 2}}"))
+        #expect(try lhs != YAML.Value(parsing: "{? [1, {a: 1, b: 2}]: x, ? {k: v}: z, s: !t {c: 1, d: 2}}"))
+        #expect(try lhs != YAML.Value(parsing: "{? [1, {a: 1, b: 2}]: x, ? {k: v}: y, s: !u {c: 1, d: 2}}"))
+        #expect(try YAML.Value(parsing: "[1, [2]]") != YAML.Value(parsing: "[1, 2]"))
+        #expect(try YAML.Value(parsing: "{a: .nan}") == YAML.Value(parsing: "{a: .nan}"))
     }
 
     @Test func nestedAndInvalidMergeKeys() throws {
         // A merge source's own merge keys apply, its tag is ignored, and a later key in the mapping overrides.
         let nested = "a: &a {x: 1}\nb: &b !thing {<<: *a, y: 2}\nc: {<<: *b, x: 3}"
-        #expect(try YAMLValue(parsing: nested)["c"] == ["x": 3, "y": 2])
-        #expect(try YAMLValue(parsing: "<<: []\na: 1") == ["a": 1])
-        #expect(try YAMLValue(parsing: "a: {<<: {<<: {x: 1}}}")["a"] == ["x": 1])
+        #expect(try YAML.Value(parsing: nested)["c"] == ["x": 3, "y": 2])
+        #expect(try YAML.Value(parsing: "<<: []\na: 1") == ["a": 1])
+        #expect(try YAML.Value(parsing: "a: {<<: {<<: {x: 1}}}")["a"] == ["x": 1])
         for invalid in ["<<: 1", "<<: [1]", "<<: [{a: 1}, [2]]"] {
-            let error = try #require(throws: YAMLError.self, "\(invalid)") { try YAMLValue(parsing: invalid) }
+            let error = try #require(throws: YAML.Error.self, "\(invalid)") { try YAML.Value(parsing: invalid) }
             #expect(error.kind == .constructor)
             #expect(error.message.contains("expected a mapping or a sequence of mappings to merge"))
         }
         // Errors follow document order: an invalid merge source after an invalid key is not reached.
-        let first = try #require(throws: YAMLError.self) { try YAMLValue(parsing: "!!int x: 1\n<<: 2") }
+        let first = try #require(throws: YAML.Error.self) { try YAML.Value(parsing: "!!int x: 1\n<<: 2") }
         #expect(first.message.contains("!!int"))
     }
 
     @Test func duplicateKeysSkipTheirValues() throws {
         // With .keepFirst, the value of a dropped duplicate is never constructed, so it cannot fail.
         let yaml = "a: 1\na: !!int x"
-        #expect(try YAMLValue(parsing: yaml, options: .init(duplicateKeys: .keepFirst)) == ["a": 1])
-        #expect(throws: YAMLError.self) { try YAMLValue(parsing: yaml, options: .init(duplicateKeys: .keepLast)) }
-        let error = try #require(throws: YAMLError.self) { try YAMLValue(parsing: yaml) }
+        #expect(try YAML.Value(parsing: yaml, options: .init(duplicateKeys: .keepFirst)) == ["a": 1])
+        #expect(throws: YAML.Error.self) { try YAML.Value(parsing: yaml, options: .init(duplicateKeys: .keepLast)) }
+        let error = try #require(throws: YAML.Error.self) { try YAML.Value(parsing: yaml) }
         #expect(error.message.contains("duplicate"))
     }
 
     @Test func duplicateKeys() throws {
-        let error = try #require(throws: YAMLError.self) { try YAMLValue(parsing: "a: 1\nb: 2\na: 3") }
+        let error = try #require(throws: YAML.Error.self) { try YAML.Value(parsing: "a: 1\nb: 2\na: 3") }
         #expect(error.kind == .constructor)
         #expect(error.location?.line == 3)
-        #expect(try YAMLValue(parsing: "a: 1\na: 2", options: .init(duplicateKeys: .keepFirst)) == ["a": 1])
-        #expect(try YAMLValue(parsing: "a: 1\na: 2", options: .init(duplicateKeys: .keepLast)) == ["a": 2])
+        #expect(try YAML.Value(parsing: "a: 1\na: 2", options: .init(duplicateKeys: .keepFirst)) == ["a": 1])
+        #expect(try YAML.Value(parsing: "a: 1\na: 2", options: .init(duplicateKeys: .keepLast)) == ["a": 2])
         // 1 and 0x1 are the same key once constructed.
-        #expect(throws: YAMLError.self) { try YAMLValue(parsing: "{1: a, 0x1: b}") }
+        #expect(throws: YAML.Error.self) { try YAML.Value(parsing: "{1: a, 0x1: b}") }
     }
 
     @Test func aliases() throws {
-        #expect(try YAMLValue(parsing: "a: &x [1, 2]\nb: *x") == ["a": [1, 2], "b": [1, 2]])
-        let undefined = try #require(throws: YAMLError.self) { try YAMLValue(parsing: "a: *nope") }
+        #expect(try YAML.Value(parsing: "a: &x [1, 2]\nb: *x") == ["a": [1, 2], "b": [1, 2]])
+        let undefined = try #require(throws: YAML.Error.self) { try YAML.Value(parsing: "a: *nope") }
         #expect(undefined.kind == .composer)
-        let recursive = try #require(throws: YAMLError.self) { try YAMLValue(parsing: "&a [*a]") }
+        let recursive = try #require(throws: YAML.Error.self) { try YAML.Value(parsing: "&a [*a]") }
         #expect(recursive.message.contains("recursive"))
     }
 
@@ -144,19 +144,19 @@ struct YAMLValueTests {
             let aliases = Array(repeating: "*a\(level - 1)", count: 9).joined(separator: ", ")
             yaml += "a\(level): &a\(level) [\(aliases)]\n"
         }
-        let error = try? #require(throws: YAMLError.self) { try YAMLValue(parsing: yaml) }
+        let error = try? #require(throws: YAML.Error.self) { try YAML.Value(parsing: yaml) }
         #expect(error?.kind == .limitExceeded)
     }
 
     @Test func singleDocumentIsEnforced() throws {
-        #expect(try YAMLValue(parsing: "") == .null)
-        #expect(try YAMLValue(parsing: "# only a comment\n") == .null)
-        #expect(throws: YAMLError.self) { try YAMLValue(parsing: "a\n---\nb") }
-        #expect(try YAMLValue.parseAll("a\n---\nb\n") == ["a", "b"])
+        #expect(try YAML.Value(parsing: "") == .null)
+        #expect(try YAML.Value(parsing: "# only a comment\n") == .null)
+        #expect(throws: YAML.Error.self) { try YAML.Value(parsing: "a\n---\nb") }
+        #expect(try YAML.Value.parseAll("a\n---\nb\n") == ["a", "b"])
     }
 
     @Test func tagsAreKept() throws {
-        let value = try YAMLValue(
+        let value = try YAML.Value(
             parsing: """
                 point: !point {x: 1}
                 data: !!binary aGVsbG8=
@@ -166,26 +166,26 @@ struct YAMLValueTests {
         #expect(value["point"]?["x"] == 1)
         #expect(value["data"]?.binaryValue == Array("hello".utf8))
         #expect(value["set"]?.tag == .set)
-        #expect(throws: YAMLError.self) { try YAMLValue(parsing: "!!int abc") }
+        #expect(throws: YAML.Error.self) { try YAML.Value(parsing: "!!int abc") }
     }
 
     @Test func largeIntegersBecomeDoubles() throws {
-        #expect(try YAMLValue(parsing: "-9223372036854775808") == .int(.min))
-        #expect(try YAMLValue(parsing: "99999999999999999999") == .double(1e20))
+        #expect(try YAML.Value(parsing: "-9223372036854775808") == .int(.min))
+        #expect(try YAML.Value(parsing: "99999999999999999999") == .double(1e20))
     }
 
     @Test func timestamps() {
-        let timestamp = YAMLTimestamp("2001-12-14t21:59:43.10-05:00")
+        let timestamp = YAML.Timestamp("2001-12-14t21:59:43.10-05:00")
         #expect(timestamp?.utcOffset == -18_000)
         #expect(timestamp?.nanosecond == 100_000_000)
         #expect(timestamp?.timeIntervalSince1970 == 1_008_385_183.1)
         #expect(timestamp?.description == "2001-12-14T21:59:43.1-05:00")
-        #expect(YAMLTimestamp("2001-12-14 21:59:43.10 Z")?.utcOffset == 0)
-        #expect(YAMLTimestamp("2001-13-14") == nil)
+        #expect(YAML.Timestamp("2001-12-14 21:59:43.10 Z")?.utcOffset == 0)
+        #expect(YAML.Timestamp("2001-13-14") == nil)
     }
 
     @Test func nodesKeepPresentation() throws {
-        let document = try #require(try YAMLDocument.parse("key: &a 'value'\nother: *a\n"))
+        let document = try #require(try YAML.Document.parse("key: &a 'value'\nother: *a\n"))
         let value = try #require(document.root["key"])
         #expect(value.scalarStyle == .singleQuoted)
         #expect(value.anchor == "a")
@@ -198,9 +198,9 @@ struct YAMLValueTests {
 @Suite struct BlockScalarAtEndOfInputTests {
     // YAML 1.2 b-chomped-last: the end of the input ends the last line without a line break to keep.
     @Test func clipAndKeepKeepNoBreakAtEndOfInput() throws {
-        #expect(try YAMLValue(parsing: "--- |\n  a") == "a")
-        #expect(try YAMLValue(parsing: "--- |+\n  a") == "a")
-        #expect(try YAMLValue(parsing: "--- >\n  a\n  b") == "a b")
-        #expect(try YAMLValue(parsing: "--- |\n  a\n") == "a\n")
+        #expect(try YAML.Value(parsing: "--- |\n  a") == "a")
+        #expect(try YAML.Value(parsing: "--- |+\n  a") == "a")
+        #expect(try YAML.Value(parsing: "--- >\n  a\n  b") == "a b")
+        #expect(try YAML.Value(parsing: "--- |\n  a\n") == "a\n")
     }
 }

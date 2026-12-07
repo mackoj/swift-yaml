@@ -97,10 +97,13 @@ import Testing
         let found = Detect.publicTypesMissingConformances(
             in: scope(
                 """
-                public struct YAMLDecoder: Sendable {}
-                public struct YAMLEncoder {}
+                public enum YAML: Hashable, Sendable {}
+                extension YAML {
+                    public struct Decoder: Sendable {}
+                    public struct Encoder {}
+                }
                 """))
-        #expect(found.map(\.name) == ["YAMLEncoder"])
+        #expect(found.map(\.name) == ["Encoder"])
     }
 
     @Test func todoStubsAreFound() {

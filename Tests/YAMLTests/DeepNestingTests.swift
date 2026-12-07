@@ -8,11 +8,11 @@ import Musl
 import Testing
 import YAML
 
-/// Nesting up to `YAMLLimits.maxDepth` must never overflow the stack, whatever the thread: Swift concurrency and
+/// Nesting up to `YAML.Limits.maxDepth` must never overflow the stack, whatever the thread: Swift concurrency and
 /// Dispatch threads have 512 KiB of stack on Darwin, so every layer is run on a thread of that size.
 @Suite("Deep nesting")
 struct DeepNestingTests {
-    static let depth = YAMLLimits.default.maxDepth
+    static let depth = YAML.Limits.default.maxDepth
 
     static let inputs: [(String, String)] = [
         ("flow sequences", String(repeating: "[", count: depth) + String(repeating: "]", count: depth)),
@@ -27,20 +27,20 @@ struct DeepNestingTests {
 
     @Test(arguments: inputs)
     func document(_ title: String, _ yaml: String) throws {
-        let parsed = try onSmallStack { try YAMLDocument.parse(yaml) }
+        let parsed = try onSmallStack { try YAML.Document.parse(yaml) }
         #expect(parsed != nil, "\(title)")
     }
 
     @Test(arguments: inputs)
     func value(_ title: String, _ yaml: String) throws {
-        _ = try onSmallStack { try YAMLValue(parsing: yaml) }
+        _ = try onSmallStack { try YAML.Value(parsing: yaml) }
     }
 
     @Test(arguments: inputs)
     func nodeEqualityAndHashing(_ title: String, _ yaml: String) throws {
         let equal = try onSmallStack {
-            let lhs = try YAMLDocument.parse(yaml)?.root
-            let rhs = try YAMLDocument.parse(yaml)?.root
+            let lhs = try YAML.Document.parse(yaml)?.root
+            let rhs = try YAML.Document.parse(yaml)?.root
             return lhs == rhs && lhs.hashValue == rhs.hashValue
         }
         #expect(equal, "\(title)")
@@ -49,8 +49,8 @@ struct DeepNestingTests {
     @Test(arguments: inputs)
     func valueEqualityAndHashing(_ title: String, _ yaml: String) throws {
         let equal = try onSmallStack {
-            let lhs = try YAMLValue(parsing: yaml)
-            let rhs = try YAMLValue(parsing: yaml)
+            let lhs = try YAML.Value(parsing: yaml)
+            let rhs = try YAML.Value(parsing: yaml)
             return lhs == rhs && lhs.hashValue == rhs.hashValue
         }
         #expect(equal, "\(title)")
@@ -59,8 +59,8 @@ struct DeepNestingTests {
     @Test(arguments: inputs)
     func emitNode(_ title: String, _ yaml: String) throws {
         let roundTrips = try onSmallStack {
-            let root = try #require(try YAMLDocument.parse(yaml)).root
-            return try YAMLDocument.parse(YAMLEmitter().emit(root))?.root == root
+            let root = try #require(try YAML.Document.parse(yaml)).root
+            return try YAML.Document.parse(YAML.Emitter().emit(root))?.root == root
         }
         #expect(roundTrips, "\(title)")
     }
@@ -68,8 +68,8 @@ struct DeepNestingTests {
     @Test(arguments: inputs)
     func emitValue(_ title: String, _ yaml: String) throws {
         let roundTrips = try onSmallStack {
-            let value = try YAMLValue(parsing: yaml)
-            return try YAMLValue(parsing: YAMLEmitter().emit(value)) == value
+            let value = try YAML.Value(parsing: yaml)
+            return try YAML.Value(parsing: YAML.Emitter().emit(value)) == value
         }
         #expect(roundTrips, "\(title)")
     }
@@ -77,8 +77,8 @@ struct DeepNestingTests {
     @Test(arguments: inputs)
     func decodeAndEncode(_ title: String, _ yaml: String) throws {
         let roundTrips = try onSmallStack {
-            let value = try YAMLDecoder().decode(YAMLValue.self, from: yaml)
-            return try YAMLDecoder().decode(YAMLValue.self, from: YAMLEncoder().encode(value)) == value
+            let value = try YAML.Decoder().decode(YAML.Value.self, from: yaml)
+            return try YAML.Decoder().decode(YAML.Value.self, from: YAML.Encoder().encode(value)) == value
         }
         #expect(roundTrips, "\(title)")
     }

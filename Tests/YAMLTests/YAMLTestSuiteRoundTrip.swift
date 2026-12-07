@@ -9,11 +9,11 @@ struct YAMLTestSuiteRoundTrip {
 
     @Test(arguments: cases)
     func nodes(_ test: TestSuiteCase) throws {
-        let documents = try YAMLDocument.parseAll(bytes: test.input)
-        let yaml = try YAMLEmitter().emit(documents)
-        let reparsed: [YAMLDocument]
+        let documents = try YAML.Document.parseAll(bytes: test.input.span)
+        let yaml = try YAML.Emitter().emit(documents)
+        let reparsed: [YAML.Document]
         do {
-            reparsed = try YAMLDocument.parseAll(yaml)
+            reparsed = try YAML.Document.parseAll(yaml)
         } catch {
             Issue.record("emitted invalid YAML (\(error)):\n\(yaml)")
             return
@@ -23,8 +23,8 @@ struct YAMLTestSuiteRoundTrip {
 
     @Test(arguments: cases)
     func values(_ test: TestSuiteCase) throws {
-        guard let values = try? YAMLValue.parseAll(bytes: test.input) else { return }
-        let yaml = YAMLEmitter().emit(documents: values)
-        #expect(try YAMLValue.parseAll(yaml) == values, "\(yaml)")
+        guard let values = try? YAML.Value.parseAll(bytes: test.input.span) else { return }
+        let yaml = YAML.Emitter().emit(documents: values)
+        #expect(try YAML.Value.parseAll(yaml) == values, "\(yaml)")
     }
 }

@@ -1,20 +1,24 @@
-/// How a scalar was written.
-public enum ScalarStyle: Hashable, Sendable, CaseIterable {
-    case plain
-    case singleQuoted
-    case doubleQuoted
-    /// `|`: line breaks are kept.
-    case literal
-    /// `>`: line breaks between non-indented lines become spaces.
-    case folded
+extension YAML {
+    /// How a scalar was written.
+    public enum ScalarStyle: Hashable, Sendable, CaseIterable {
+        case plain
+        case singleQuoted
+        case doubleQuoted
+        /// `|`: line breaks are kept.
+        case literal
+        /// `>`: line breaks between non-indented lines become spaces.
+        case folded
+    }
 }
 
-/// How a sequence or mapping was written.
-public enum CollectionStyle: Hashable, Sendable, CaseIterable {
-    /// Indentation-based (`- item`, `key: value`).
-    case block
-    /// JSON-like (`[a, b]`, `{a: b}`).
-    case flow
+extension YAML {
+    /// How a sequence or mapping was written.
+    public enum CollectionStyle: Hashable, Sendable, CaseIterable {
+        /// Indentation-based (`- item`, `key: value`).
+        case block
+        /// JSON-like (`[a, b]`, `{a: b}`).
+        case flow
+    }
 }
 
 /// A scanner position: 0-based, as the indentation arithmetic expects.
@@ -23,7 +27,7 @@ struct Mark: Equatable {
     var line: Int
     var column: Int
 
-    var location: SourceLocation { SourceLocation(offset: index, line: line + 1, column: column + 1) }
+    var location: YAML.SourceLocation { YAML.SourceLocation(offset: index, line: line + 1, column: column + 1) }
 }
 
 struct Token {
@@ -50,7 +54,7 @@ struct Token {
         case anchor(String)
         /// `handle` is empty for a verbatim tag (`!<...>`), whose `suffix` is the whole tag.
         case tag(handle: String, suffix: String)
-        case scalar(String, ScalarStyle)
+        case scalar(String, YAML.ScalarStyle)
     }
 
     var kind: Kind
@@ -111,7 +115,7 @@ struct Scanner: ~Copyable {
         var afterTab: Bool
     }
 
-    /// ``YAMLOptions/lenientFlowIndentation``: flow lines aren't checked against the block indentation.
+    /// ``YAML/Options/lenientFlowIndentation``: flow lines aren't checked against the block indentation.
     let lenientFlowIndentation: Bool
 
     init(utf8: [UInt8], lenientFlowIndentation: Bool = false) {
@@ -122,12 +126,12 @@ struct Scanner: ~Copyable {
         input = padded
     }
 
-    var location: SourceLocation { mark.location }
+    var location: YAML.SourceLocation { mark.location }
 
     // MARK: - Public interface
 
     /// The next token, without consuming it.
-    mutating func peekToken() throws(YAMLError) -> Token {
+    mutating func peekToken() throws(YAML.Error) -> Token {
         if !tokenAvailable { try fetchMoreTokens() }
         return tokens[tokensHead]
     }
@@ -211,13 +215,13 @@ struct Scanner: ~Copyable {
 
     // MARK: - Errors
 
-    private func error(_ context: String?, _ contextMark: Mark?, _ problem: String) -> YAMLError {
-        YAMLError(.scanner, problem, at: mark.location, context: context, contextLocation: contextMark?.location)
+    private func error(_ context: String?, _ contextMark: Mark?, _ problem: String) -> YAML.Error {
+        YAML.Error(.scanner, problem, at: mark.location, context: context, contextLocation: contextMark?.location)
     }
 
     // MARK: - Token queue
 
-    private mutating func fetchMoreTokens() throws(YAMLError) {
+    private mutating func fetchMoreTokens() throws(YAML.Error) {
         while true {
             var needMore = tokensHead == tokens.count
             if !needMore {
@@ -237,7 +241,7 @@ struct Scanner: ~Copyable {
         tokens.append(Token(kind: kind, start: start, end: mark))
     }
 
-    private mutating func fetchNextToken() throws(YAMLError) {
+    private mutating func fetchNextToken() throws(YAML.Error) {
         if streamEndProduced { throw error(nil, nil, "no more tokens") }
         if !streamStartProduced { return fetchStreamStart() }
 
@@ -314,13 +318,13 @@ struct Scanner: ~Copyable {
 
     // MARK: - Simple keys
 
-    private mutating func staleSimpleKeys() throws(YAMLError) {
+    private mutating func staleSimpleKeys() throws(YAML.Error) {
         for position in simpleKeys.indices {
             let key = simpleKeys[position]
             // A simple (implicit) key is limited to a single line and 1024 characters.
             if key.possible && (!key.multiline && key.mark.line < mark.line || key.mark.index + 1024 < mark.index) {
                 if key.required {
-                    throw YAMLError(
+                    throw YAML.Error(
                         .scanner, "could not find expected ':'", at: mark.location,
                         context: "while scanning a simple key", contextLocation: key.mark.location)
                 }
@@ -329,7 +333,7 @@ struct Scanner: ~Copyable {
         }
     }
 
-    private mutating func saveSimpleKey() throws(YAMLError) {
+    private mutating func saveSimpleKey() throws(YAML.Error) {
         let required = flowLevel == 0 && indent == mark.column
         guard simpleKeyAllowed else { return }
         let key = SimpleKey(
@@ -339,10 +343,10 @@ struct Scanner: ~Copyable {
         simpleKeys[simpleKeys.count - 1] = key
     }
 
-    private mutating func removeSimpleKey() throws(YAMLError) {
+    private mutating func removeSimpleKey() throws(YAML.Error) {
         let key = simpleKeys[simpleKeys.count - 1]
         if key.possible && key.required {
-            throw YAMLError(
+            throw YAML.Error(
                 .scanner, "could not find expected ':'", at: mark.location,
                 context: "while scanning a simple key", contextLocation: key.mark.location)
         }
@@ -370,10 +374,10 @@ struct Scanner: ~Copyable {
     /// the start token (`nil` to append).
     private mutating func rollIndent(
         _ column: Int, tokenNumber: Int?, _ kind: Token.Kind, at start: Mark, afterTab: Bool
-    ) throws(YAMLError) {
+    ) throws(YAML.Error) {
         guard flowLevel == 0, indent < column else { return }
         if afterTab {
-            throw YAMLError(
+            throw YAML.Error(
                 .scanner, "found a tab character where an indentation space is expected", at: start.location)
         }
         indents.append(indent)
@@ -406,7 +410,7 @@ struct Scanner: ~Copyable {
         append(.streamStart, from: mark)
     }
 
-    private mutating func fetchStreamEnd() throws(YAMLError) {
+    private mutating func fetchStreamEnd() throws(YAML.Error) {
         if mark.column != 0 {
             mark.column = 0
             mark.line += 1
@@ -417,7 +421,7 @@ struct Scanner: ~Copyable {
         append(.streamEnd, from: mark)
     }
 
-    private mutating func fetchDirective() throws(YAMLError) {
+    private mutating func fetchDirective() throws(YAML.Error) {
         unrollIndent(to: -1)
         try removeSimpleKey()
         simpleKeyAllowed = false
@@ -426,7 +430,7 @@ struct Scanner: ~Copyable {
         append(kind, from: start)
     }
 
-    private mutating func fetchDocumentIndicator(_ kind: Token.Kind) throws(YAMLError) {
+    private mutating func fetchDocumentIndicator(_ kind: Token.Kind) throws(YAML.Error) {
         unrollIndent(to: -1)
         try removeSimpleKey()
         simpleKeyAllowed = false
@@ -448,7 +452,7 @@ struct Scanner: ~Copyable {
         }
     }
 
-    private mutating func fetchFlowCollectionStart(_ kind: Token.Kind) throws(YAMLError) {
+    private mutating func fetchFlowCollectionStart(_ kind: Token.Kind) throws(YAML.Error) {
         try saveSimpleKey()
         if case .flowMappingStart = kind { increaseFlowLevel(mapping: true) } else { increaseFlowLevel(mapping: false) }
         simpleKeyAllowed = true
@@ -457,7 +461,7 @@ struct Scanner: ~Copyable {
         append(kind, from: start)
     }
 
-    private mutating func fetchFlowCollectionEnd(_ kind: Token.Kind) throws(YAMLError) {
+    private mutating func fetchFlowCollectionEnd(_ kind: Token.Kind) throws(YAML.Error) {
         try removeSimpleKey()
         decreaseFlowLevel()
         simpleKeyAllowed = false
@@ -467,7 +471,7 @@ struct Scanner: ~Copyable {
         if flowLevel > 0 { afterJSONLikeNode = true }
     }
 
-    private mutating func fetchFlowEntry() throws(YAMLError) {
+    private mutating func fetchFlowEntry() throws(YAML.Error) {
         try removeSimpleKey()
         simpleKeyAllowed = true
         let start = mark
@@ -475,7 +479,7 @@ struct Scanner: ~Copyable {
         append(.flowEntry, from: start)
     }
 
-    private mutating func fetchBlockEntry() throws(YAMLError) {
+    private mutating func fetchBlockEntry() throws(YAML.Error) {
         if flowLevel == 0 {
             guard simpleKeyAllowed else {
                 throw error(nil, nil, "block sequence entries are not allowed in this context")
@@ -491,7 +495,7 @@ struct Scanner: ~Copyable {
         append(.blockEntry, from: start)
     }
 
-    private mutating func fetchKey() throws(YAMLError) {
+    private mutating func fetchKey() throws(YAML.Error) {
         if flowLevel == 0 {
             guard simpleKeyAllowed else { throw error(nil, nil, "mapping keys are not allowed in this context") }
             try rollIndent(mark.column, tokenNumber: nil, .blockMappingStart, at: mark, afterTab: tabBeforeToken)
@@ -503,7 +507,7 @@ struct Scanner: ~Copyable {
         append(.key, from: start)
     }
 
-    private mutating func fetchValue() throws(YAMLError) {
+    private mutating func fetchValue() throws(YAML.Error) {
         let key = simpleKeys[simpleKeys.count - 1]
         if key.possible {
             tokens.insert(
@@ -526,7 +530,7 @@ struct Scanner: ~Copyable {
         append(.value, from: start)
     }
 
-    private mutating func fetchAnchor(alias: Bool) throws(YAMLError) {
+    private mutating func fetchAnchor(alias: Bool) throws(YAML.Error) {
         try saveSimpleKey()
         simpleKeyAllowed = false
         let start = mark
@@ -542,7 +546,7 @@ struct Scanner: ~Copyable {
         append(alias ? .alias(string) : .anchor(string), from: start)
     }
 
-    private mutating func fetchTag() throws(YAMLError) {
+    private mutating func fetchTag() throws(YAML.Error) {
         try saveSimpleKey()
         simpleKeyAllowed = false
         let start = mark
@@ -550,7 +554,7 @@ struct Scanner: ~Copyable {
         append(kind, from: start)
     }
 
-    private mutating func fetchBlockScalar(folded: Bool) throws(YAMLError) {
+    private mutating func fetchBlockScalar(folded: Bool) throws(YAML.Error) {
         try removeSimpleKey()
         simpleKeyAllowed = true
         let start = mark
@@ -558,7 +562,7 @@ struct Scanner: ~Copyable {
         append(.scalar(value, folded ? .folded : .literal), from: start)
     }
 
-    private mutating func fetchFlowScalar(double: Bool) throws(YAMLError) {
+    private mutating func fetchFlowScalar(double: Bool) throws(YAML.Error) {
         try saveSimpleKey()
         simpleKeyAllowed = false
         let start = mark
@@ -567,7 +571,7 @@ struct Scanner: ~Copyable {
         if flowLevel > 0 { afterJSONLikeNode = true }
     }
 
-    private mutating func fetchPlainScalar() throws(YAMLError) {
+    private mutating func fetchPlainScalar() throws(YAML.Error) {
         try saveSimpleKey()
         simpleKeyAllowed = false
         let start = mark
@@ -578,7 +582,7 @@ struct Scanner: ~Copyable {
 
     // MARK: - Scanners
 
-    private mutating func scanToNextToken() throws(YAMLError) {
+    private mutating func scanToNextToken() throws(YAML.Error) {
         var atLineStart = mark.column == 0
         var firstTabColumn = Int.max
         tabAtLineStart = false
@@ -621,7 +625,7 @@ struct Scanner: ~Copyable {
     }
 
     /// Skips blanks and a comment, then requires the end of the line.
-    private mutating func scanLineTrailer(context: String, start: Mark) throws(YAMLError) {
+    private mutating func scanLineTrailer(context: String, start: Mark) throws(YAML.Error) {
         while Self.isBlank(peek()) { advance() }
         if peek() == UInt8(ascii: "#") {
             if !Self.isBlank(input[mark.index - 1]) {
@@ -634,7 +638,7 @@ struct Scanner: ~Copyable {
         }
     }
 
-    private mutating func scanDirective() throws(YAMLError) -> Token.Kind {
+    private mutating func scanDirective() throws(YAML.Error) -> Token.Kind {
         let start = mark
         advance()
         var nameBytes: [UInt8] = []
@@ -684,7 +688,7 @@ struct Scanner: ~Copyable {
         return kind
     }
 
-    private mutating func scanVersionNumber(start: Mark) throws(YAMLError) -> Int {
+    private mutating func scanVersionNumber(start: Mark) throws(YAML.Error) -> Int {
         var value = 0
         var length = 0
         while (0x30...0x39).contains(peek()) {
@@ -701,7 +705,7 @@ struct Scanner: ~Copyable {
         return value
     }
 
-    private mutating func scanTag() throws(YAMLError) -> Token.Kind {
+    private mutating func scanTag() throws(YAML.Error) -> Token.Kind {
         let start = mark
         var handle: String
         var suffix: String
@@ -737,7 +741,7 @@ struct Scanner: ~Copyable {
         return .tag(handle: handle, suffix: suffix)
     }
 
-    private mutating func scanTagHandle(directive: Bool, start: Mark) throws(YAMLError) -> String {
+    private mutating func scanTagHandle(directive: Bool, start: Mark) throws(YAML.Error) -> String {
         let context = directive ? "while scanning a %TAG directive" : "while scanning a tag"
         guard peek() == UInt8(ascii: "!") else { throw error(context, start, "did not find expected '!'") }
         var bytes: [UInt8] = [UInt8(ascii: "!")]
@@ -753,7 +757,7 @@ struct Scanner: ~Copyable {
     }
 
     /// Scans a tag URI (or shorthand suffix), decoding `%XX` escapes.
-    private mutating func scanTagURI(verbatim: Bool, prefix: [UInt8], start: Mark) throws(YAMLError) -> String {
+    private mutating func scanTagURI(verbatim: Bool, prefix: [UInt8], start: Mark) throws(YAML.Error) -> String {
         var bytes = prefix
         while true {
             let char = peek()
@@ -791,7 +795,7 @@ struct Scanner: ~Copyable {
         return string
     }
 
-    private mutating func scanBlockScalar(folded: Bool) throws(YAMLError) -> String {
+    private mutating func scanBlockScalar(folded: Bool) throws(YAML.Error) -> String {
         let start = mark
         let context = "while scanning a block scalar"
         advance()
@@ -860,7 +864,7 @@ struct Scanner: ~Copyable {
     /// non-empty line when it is not known yet.
     private mutating func scanBlockScalarBreaks(
         _ blockIndent: inout Int?, _ breaks: inout [UInt8], start: Mark
-    ) throws(YAMLError) {
+    ) throws(YAML.Error) {
         let context = "while scanning a block scalar"
         let autoDetect = blockIndent == nil
         var maxIndent = 0
@@ -902,7 +906,7 @@ struct Scanner: ~Copyable {
         return peek(offset)
     }
 
-    private mutating func scanFlowScalar(double: Bool) throws(YAMLError) -> String {
+    private mutating func scanFlowScalar(double: Bool) throws(YAML.Error) -> String {
         let start = mark
         let context = "while scanning a quoted scalar"
         advance()
@@ -977,7 +981,7 @@ struct Scanner: ~Copyable {
         return String(decoding: content, as: Unicode.UTF8.self)
     }
 
-    private mutating func scanEscape(into content: inout [UInt8], start: Mark) throws(YAMLError) {
+    private mutating func scanEscape(into content: inout [UInt8], start: Mark) throws(YAML.Error) {
         let context = "while parsing a quoted scalar"
         let code = peek(1)
         var length = 0
@@ -1021,7 +1025,7 @@ struct Scanner: ~Copyable {
         Input.append(scalar, to: &content)
     }
 
-    private mutating func scanPlainScalar(end: inout Mark) throws(YAMLError) -> String {
+    private mutating func scanPlainScalar(end: inout Mark) throws(YAML.Error) -> String {
         var content: [UInt8] = []
         var leadingBreak: [UInt8] = []
         var trailingBreaks: [UInt8] = []

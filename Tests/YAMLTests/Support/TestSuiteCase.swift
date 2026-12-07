@@ -63,12 +63,12 @@ struct TestSuiteCase: CustomTestStringConvertible, Sendable {
 
 /// Renders events in the yaml-test-suite `test.event` notation.
 enum EventNotation {
-    static func render(_ events: [YAMLEvent]) -> String {
+    static func render(_ events: [YAML.Event]) -> String {
         events.map(render).joined(separator: "\n") + "\n"
     }
 
-    static func render(_ event: YAMLEvent) -> String {
-        func properties(_ anchor: String?, _ tag: YAMLTag?) -> String {
+    static func render(_ event: YAML.Event) -> String {
+        func properties(_ anchor: String?, _ tag: YAML.Tag?) -> String {
             var text = ""
             if let anchor { text += " &\(anchor)" }
             if let tag { text += " <\(tag.rawValue)>" }

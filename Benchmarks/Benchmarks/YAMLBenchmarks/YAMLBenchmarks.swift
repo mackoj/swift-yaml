@@ -47,7 +47,7 @@ enum Fixtures {
     }
 
     static let largeText = catalogueText()
-    static let large: YAMLValue = try! YAMLValue(parsing: largeText)
+    static let large: YAML.Value = try! YAML.Value(parsing: largeText)
 }
 
 /// A Codable model of one book.
@@ -84,23 +84,23 @@ let benchmarks: @Sendable () -> Void = {
     // MARK: Parsing
 
     Benchmark("Parse events, large") { _ in
-        var parser = YAMLParser(Fixtures.largeText)
+        var parser = YAML.Parser(Fixtures.largeText)
         while let event = try parser.next() { blackHole(event) }
     }
     Benchmark("Parse YAML, large") { _ in
-        blackHole(try YAMLValue(parsing: Fixtures.largeText))
+        blackHole(try YAML.Value(parsing: Fixtures.largeText))
     }
     Benchmark("Yams: load, large") { _ in
         blackHole(try Yams.load(yaml: Fixtures.largeText))
     }
     Benchmark("Compose nodes, large") { _ in
-        blackHole(try YAMLDocument.parse(Fixtures.largeText))
+        blackHole(try YAML.Document.parse(Fixtures.largeText))
     }
     Benchmark("Yams: compose, large") { _ in
         blackHole(try Yams.compose(yaml: Fixtures.largeText))
     }
     Benchmark("Parse YAML, test suite") { _ in
-        for text in Fixtures.suite { blackHole(try YAMLValue.parseAll(text)) }
+        for text in Fixtures.suite { blackHole(try YAML.Value.parseAll(text)) }
     }
     Benchmark("Yams: load, test suite") { _ in
         // Yams rejects some valid suite inputs; those are skipped, not counted as failures.
@@ -110,18 +110,18 @@ let benchmarks: @Sendable () -> Void = {
     // MARK: Emitting
 
     Benchmark("Emit YAML, large") { _ in
-        blackHole(YAMLEmitter().emit(Fixtures.large))
+        blackHole(YAML.Emitter().emit(Fixtures.large))
     }
     let yamsNode = try! Yams.compose(yaml: Fixtures.largeText)!
     Benchmark("Yams: serialize, large") { _ in
         blackHole(try Yams.serialize(node: yamsNode))
     }
 
-    // MARK: OrderedDictionary from another module
+    // MARK: Mappings from another module
 
-    // What a consumer does with mappings: its calls to the generic `OrderedDictionary` run in this module, where they
-    // are specialized only if `OrderedDictionary` is `@inlinable`.
-    let bookMappings: [OrderedDictionary<YAMLValue, YAMLValue>] =
+    // What a consumer does with mappings: its calls to `YAML.Value.Mapping` run in this module, where they inline only
+    // if `YAML.Value.Mapping` is `@inlinable`.
+    let bookMappings: [YAML.Value.Mapping] =
         Fixtures.large["store"]?["book"]?.sequenceValue?.compactMap(\.mappingValue) ?? []
     Benchmark("Read mapping entries from another module, large") { _ in
         var total = 0.0
@@ -133,10 +133,10 @@ let benchmarks: @Sendable () -> Void = {
         blackHole(total)
     }
     Benchmark("Build mappings from another module, large") { _ in
-        var mappings: [OrderedDictionary<YAMLValue, YAMLValue>] = []
+        var mappings: [YAML.Value.Mapping] = []
         mappings.reserveCapacity(bookMappings.count)
         for book in bookMappings {
-            var mapping = OrderedDictionary<YAMLValue, YAMLValue>()
+            var mapping = YAML.Value.Mapping()
             for (key, value) in book { mapping[key] = value }
             mapping["seen"] = true
             mappings.append(mapping)
@@ -147,18 +147,18 @@ let benchmarks: @Sendable () -> Void = {
     // MARK: Codable
 
     Benchmark("Decode catalogue, large") { _ in
-        blackHole(try YAML.YAMLDecoder().decode(Catalogue.self, from: Fixtures.largeText))
+        blackHole(try YAML.Decoder().decode(Catalogue.self, from: Fixtures.largeText))
     }
     Benchmark("Yams: decode catalogue, large") { _ in
         blackHole(try Yams.YAMLDecoder().decode(Catalogue.self, from: Fixtures.largeText))
     }
-    let catalogue = try! YAML.YAMLDecoder().decode(Catalogue.self, from: Fixtures.largeText)
+    let catalogue = try! YAML.Decoder().decode(Catalogue.self, from: Fixtures.largeText)
     Benchmark("Encode catalogue, large") { _ in
-        blackHole(try YAML.YAMLEncoder().encode(catalogue))
+        blackHole(try YAML.Encoder().encode(catalogue))
     }
     // The encoder alone, without the emitter.
     Benchmark("Encode catalogue to nodes, large") { _ in
-        blackHole(try YAML.YAMLEncoder().encodeNode(catalogue))
+        blackHole(try YAML.Encoder().encodeNode(catalogue))
     }
     Benchmark("Yams: encode catalogue, large") { _ in
         blackHole(try Yams.YAMLEncoder().encode(catalogue))

@@ -24,7 +24,7 @@ Run these before handing back a code change; each must pass.
 | Documentation | 0 DocC warnings for the `.spi.yml` targets | Soundness workflow's documentation check (CI) |
 | Workflows and YAML | 0 findings | `actionlint`, `zizmor .github/workflows` and `yamllint --strict .` |
 | Dependency budget | `Sources/` imports nothing: no Foundation, FoundationEssentials or packages | `! grep -rnE '^\s*(@_exported )?import ' Sources` |
-| Hostile input | Parsing never crashes or hangs: nesting depth and alias expansion are bounded by `YAMLLimits`, recursive aliases are rejected | `YAMLValueTests`, yaml-test-suite error cases |
+| Hostile input | Parsing never crashes or hangs: nesting depth and alias expansion are bounded by `YAML.Limits`, recursive aliases are rejected | `YAMLValueTests`, yaml-test-suite error cases |
 
 Linux is the platform most likely to break (no Objective-C Foundation, `libm` linked explicitly): CI runs Swift 6.2, 6.3 and 6.4 in Linux containers. When a change touches number parsing or formatting, Unicode or platform guards, say whether you checked it on Linux (for example `docker run --rm -v "$PWD":/src -w /src swift:6.4 swift test`) or leave it to CI.
 

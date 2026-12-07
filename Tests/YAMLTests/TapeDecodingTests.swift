@@ -2,7 +2,7 @@ import Testing
 
 @testable import YAML
 
-/// `YAMLDecoder.decode(_:from:)` over text decodes from a flat tape of the document; decoding the composed node is the
+/// `YAML.Decoder.decode(_:from:)` over text decodes from a flat tape of the document; decoding the composed node is the
 /// reference it must agree with, in values and in errors.
 @Suite("Decoding from text without composing nodes")
 struct TapeDecodingTests {
@@ -19,8 +19,8 @@ struct TapeDecodingTests {
         var available: Bool
         var reviews: [Review]
         var ratings: [String: Int]
-        var extra: YAMLValue?
-        var raw: YAMLNode?
+        var extra: YAML.Value?
+        var raw: YAML.Node?
     }
 
     static let books = """
@@ -46,13 +46,13 @@ struct TapeDecodingTests {
         """
 
     /// The composed reference: decode the node the document parses to.
-    func composed<T: Decodable>(_ type: T.Type, _ text: String, options: YAMLOptions = .default) throws -> T {
-        let root = try YAMLDocument.parse(text, options: options)?.root ?? YAMLNode("", tag: .null)
-        return try YAMLDecoder(options: options).decode(type, from: root)
+    func composed<T: Decodable>(_ type: T.Type, _ text: String, options: YAML.Options = .default) throws -> T {
+        let root = try YAML.Document.parse(text, options: options)?.root ?? YAML.Node("", tag: .null)
+        return try YAML.Decoder(options: options).decode(type, from: root)
     }
 
     /// The error each path throws, described.
-    func errors<T: Decodable>(_ type: T.Type, _ text: String, options: YAMLOptions = .default) -> (String, String) {
+    func errors<T: Decodable>(_ type: T.Type, _ text: String, options: YAML.Options = .default) -> (String, String) {
         func describe(_ body: () throws -> T) -> String {
             do {
                 _ = try body()
@@ -62,26 +62,26 @@ struct TapeDecodingTests {
             }
         }
         return (
-            describe { try YAMLDecoder(options: options).decode(type, from: text) },
+            describe { try YAML.Decoder(options: options).decode(type, from: text) },
             describe { try composed(type, text, options: options) }
         )
     }
 
     @Test func decodesWhatTheComposedNodeDecodes() throws {
-        let books = try YAMLDecoder().decode([Book].self, from: Self.books)
+        let books = try YAML.Decoder().decode([Book].self, from: Self.books)
         #expect(books == (try composed([Book].self, Self.books)))
         #expect(books[0].reviews[0].tags == ["a", nil, nil, ""])
         #expect(books[0].reviews[1].stars == 4)
         #expect(books[1].ratings.count == 10)
         #expect(books[1].raw?.range != nil)
-        #expect(try YAMLDecoder().decode([Book].self, from: Array(Self.books.utf8)) == books)
+        #expect(try YAML.Decoder().decode([Book].self, from: Array(Self.books.utf8).span) == books)
     }
 
     @Test func onlyAliasesMergeKeysAndErrorsAreComposed() {
         func takesTheTape(_ text: String, mergeKeys: Bool = true) -> Bool {
-            var options = YAMLOptions.default
+            var options = YAML.Options.default
             options.mergeKeys = mergeKeys
-            return DecodingTape(YAMLParser(text), options: options) != nil
+            return DecodingTape(YAML.Parser(text), options: options) != nil
         }
         #expect(takesTheTape(Self.books))
         #expect(takesTheTape("--- &a [1]\n...\n"))
@@ -95,16 +95,16 @@ struct TapeDecodingTests {
 
     @Test func versionsAndSchemasResolveAsComposed() throws {
         let yaml11 = "%YAML 1.1\n---\n[yes, on, 0o17, 017, 1_000]"
-        #expect(try YAMLDecoder().decode([String].self, from: yaml11) == (try composed([String].self, yaml11)))
-        #expect(try YAMLDecoder().decode([Bool].self, from: "%YAML 1.1\n---\n[yes, off]") == [true, false])
-        let json = YAMLOptions(schema: .json)
+        #expect(try YAML.Decoder().decode([String].self, from: yaml11) == (try composed([String].self, yaml11)))
+        #expect(try YAML.Decoder().decode([Bool].self, from: "%YAML 1.1\n---\n[yes, off]") == [true, false])
+        let json = YAML.Options(schema: .json)
         let (tape, node) = errors([String].self, "[1, yes]", options: json)
         #expect(tape == node)
     }
 
-    @Test(arguments: [YAMLOptions.DuplicateKeys.error, .keepFirst, .keepLast])
-    func duplicateKeysFollowTheOption(_ policy: YAMLOptions.DuplicateKeys) throws {
-        var options = YAMLOptions.default
+    @Test(arguments: [YAML.Options.DuplicateKeys.error, .keepFirst, .keepLast])
+    func duplicateKeysFollowTheOption(_ policy: YAML.Options.DuplicateKeys) throws {
+        var options = YAML.Options.default
         options.duplicateKeys = policy
         let small = "{a: 1, b: 2, a: 3}"
         let large = "{a: 1, b: 2, c: 3, d: 4, e: 5, f: 6, g: 7, h: 8, i: 9, a: 10}"
@@ -112,7 +112,7 @@ struct TapeDecodingTests {
             let (tape, node) = errors([String: Int].self, text, options: options)
             #expect(tape == node, "\(text)")
             guard policy != .error else { continue }
-            let decoded = try YAMLDecoder(options: options).decode([String: Int].self, from: text)
+            let decoded = try YAML.Decoder(options: options).decode([String: Int].self, from: text)
             #expect(decoded == (try composed([String: Int].self, text, options: options)))
             #expect(decoded["a"] == (policy == .keepFirst ? 1 : (text == small ? 3 : 10)))
         }
@@ -129,7 +129,7 @@ struct TapeDecodingTests {
         struct Document: Decodable, Equatable {
             let list: [Review]
         }
-        let decoded = try YAMLDecoder().decode(Document.self, from: text)
+        let decoded = try YAML.Decoder().decode(Document.self, from: text)
         #expect(decoded.list == [Review(stars: 1, by: "anchor"), Review(stars: 2, by: "anchor")])
     }
 
@@ -169,21 +169,21 @@ struct TapeDecodingTests {
             let (tape, node) = errors([String: String].self, text)
             #expect(tape.contains("error: "), "\(text)")
             #expect(tape == node || node.contains("error: "), "\(text)")
-            #expect(throws: YAMLError.self) { try YAMLDecoder().decode([String: String].self, from: text) }
+            #expect(throws: YAML.Error.self) { try YAML.Decoder().decode([String: String].self, from: text) }
         }
     }
 
     @Test func anEmptyStreamDecodesAsNull() throws {
-        #expect(try YAMLDecoder().decode(Int?.self, from: "") == nil)
-        #expect(try YAMLDecoder().decode(Int?.self, from: "# only a comment") == nil)
+        #expect(try YAML.Decoder().decode(Int?.self, from: "") == nil)
+        #expect(try YAML.Decoder().decode(Int?.self, from: "# only a comment") == nil)
     }
 
-    /// A deep `YAMLValue` inside a model is composed from the tape without recursing per level.
+    /// A deep `YAML.Value` inside a model is composed from the tape without recursing per level.
     @Test func deepNodesInsideAModelAreSafeOnASmallStack() throws {
-        struct Holder: Decodable { let value: YAMLValue }
+        struct Holder: Decodable { let value: YAML.Value }
         let depth = 500
         let text = "value: " + String(repeating: "[", count: depth) + String(repeating: "]", count: depth)
-        let decoded = try onSmallStack { try YAMLDecoder().decode(Holder.self, from: text) }
+        let decoded = try onSmallStack { try YAML.Decoder().decode(Holder.self, from: text) }
         #expect(decoded.value == (try composed(Holder.self, text)).value)
     }
 }
