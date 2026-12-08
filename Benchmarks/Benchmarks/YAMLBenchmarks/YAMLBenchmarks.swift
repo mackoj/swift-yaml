@@ -74,7 +74,8 @@ struct Catalogue: Codable {
 
 let benchmarks: @Sendable () -> Void = {
     Benchmark.defaultConfiguration = .init(
-        metrics: [.wallClock, .cpuTotal, .mallocCountTotal, .peakMemoryResident],
+        // Memory: allocations and bytes allocated per run, and the process' peak resident memory.
+        metrics: [.wallClock, .cpuTotal, .mallocCountTotal, .mallocBytesCount, .peakMemoryResident],
         timeUnits: .microseconds,
         units: [.mallocCountTotal: .count],
         maxDuration: .seconds(2),
@@ -100,7 +101,9 @@ let benchmarks: @Sendable () -> Void = {
         blackHole(try Yams.compose(yaml: Fixtures.largeText))
     }
     Benchmark("Parse YAML, test suite") { _ in
-        for text in Fixtures.suite { blackHole(try YAML.Value.parseAll(text)) }
+        // Some valid suite inputs repeat a key, which `YAML.Value` rejects by default (RFC 9512 §3.2).
+        let options = YAML.Options(duplicateKeys: .keepLast)
+        for text in Fixtures.suite { blackHole(try YAML.Value.parseAll(text, options: options)) }
     }
     Benchmark("Yams: load, test suite") { _ in
         // Yams rejects some valid suite inputs; those are skipped, not counted as failures.
