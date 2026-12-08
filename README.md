@@ -242,6 +242,13 @@ they request: the work the allocator does, not the peak memory in use.
 README examples. `swift test --package-path Architecture` checks the rules in `docs/architecture-rules.md`;
 `swift package --package-path Benchmarks benchmark` compares swift-yaml with Yams.
 
+## Contributing
+
+Contributions are welcome from everyone, through the same process and review. Bug fixes and documentation
+can go straight to a pull request; new features and API changes start with an issue. [CONTRIBUTING.md](CONTRIBUTING.md)
+explains how, [SECURITY.md](SECURITY.md) how to report a vulnerability privately, and everyone taking part follows the
+[Code of Conduct](CODE_OF_CONDUCT.md).
+
 ## License
 
 MIT. The yaml-test-suite and Yams tests are MIT too; see `Tests/YAMLTests/Fixtures/README.md`.

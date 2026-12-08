@@ -1,0 +1,27 @@
+name: Bug report
+description: Something does not work as YAML 1.2.2, RFC 9512 or the documentation says it should.
+labels: [bug]
+body:
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: The swift-yaml version, and the Swift version and platform.
+      placeholder: 1.0.0, Swift 6.4, macOS 26
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Reproduction
+      description: The smallest YAML document, and the code that reads or writes it, that shows the problem.
+      render: swift
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected and actual result
+      description: What you expected, what you got, and the source for the expectation (spec production, Yams, docs).
+    validations:
+      required: true
