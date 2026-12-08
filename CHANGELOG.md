@@ -1,6 +1,9 @@
 # Changelog
 
-## Unreleased
+## 1.0.1
+
+Faster emitting, with the same output and the same API (#37, #40). Emitting a node is now 1.4× faster than Yams'
+`serialize`. The README and site compare 1.0.1 with Yams 6.3.0, time and memory.
 
 ### Performance
 
