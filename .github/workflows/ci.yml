@@ -4,6 +4,8 @@ on:
   push:
     branches: [main]
   pull_request:
+    # `ready_for_review` runs the Swift jobs a draft skipped.
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
 
 permissions:
@@ -30,19 +32,10 @@ jobs:
         id: filter
         env:
           EVENT: ${{ github.event_name }}
+          DRAFT: ${{ github.event.pull_request.draft }}
           BASE: ${{ github.event.pull_request.base.sha }}
-        run: |
-          # A pull request that only changes prose, the site or the licence skips the Swift jobs. Everything else,
-          # and every push to main, runs them. docs/architecture-rules.md is generated and checked, so it counts.
-          if [ "$EVENT" != pull_request ]; then
-            echo "swift=true" >> "$GITHUB_OUTPUT"
-          elif git diff --name-only "$BASE" HEAD \
-            | grep -v '^docs/architecture-rules\.md$' \
-            | grep -qvE '(\.md$|^site/|^LICENSE$)'; then
-            echo "swift=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "swift=false" >> "$GITHUB_OUTPUT"
-          fi
+          BEFORE: ${{ github.event.before }}
+        run: .github/scripts/swift-changes.sh | tee -a "$GITHUB_OUTPUT"
 
   linux:
     name: Linux (Swift ${{ matrix.swift }})
