@@ -302,6 +302,8 @@ private struct Writer {
     var tagDirectives: [YAML.TagDirective] = []
     /// Anchors written in the current document and the node they name.
     var anchors: [String: YAML.Node] = [:]
+    /// ``tagText(_:)`` of the tags met in the current document, which depends only on its `%TAG` directives.
+    var tagTexts: [YAML.Tag: String] = [:]
     var flowLevel = 0
 
     init(options: YAML.Emitter.Options) {
@@ -377,6 +379,7 @@ private struct Writer {
         schema = document.schema
         tagDirectives = document.tagDirectives.filter { !($0.handle == "!" && $0.prefix == "!") }
         anchors = [:]
+        tagTexts = [:]
         let version = options.version ?? document.version
         let hasDirectives = version != nil || !tagDirectives.isEmpty
         if !first && (hasDirectives || openEnded) && !options.explicitEnd {
@@ -567,7 +570,7 @@ private struct Writer {
 
     private mutating func writeProperties(_ node: YAML.Node, implicitTag: YAML.Tag?) {
         if let anchor = node.anchor { indicator("&" + anchor, needWhitespace: true) }
-        if node.tag != implicitTag { indicator(tagText(node.tag), needWhitespace: true) }
+        if node.tag != implicitTag { indicator(writtenTag(node.tag), needWhitespace: true) }
     }
 
     private func ordered(_ pairs: [YAML.Node.Pair]) -> [YAML.Node.Pair] {
@@ -576,19 +579,28 @@ private struct Writer {
 
     /// Whether `key` can be written as an implicit key (`key: value`): an alias, an empty collection, or a short
     /// single-line scalar.
-    private func isSimpleKey(_ key: YAML.Node) -> Bool {
+    private mutating func isSimpleKey(_ key: YAML.Node) -> Bool {
         if let anchor = key.anchor, anchors[anchor] == key { return true }
         switch key.content {
         case .scalar(let text):
-            let analysis = ScalarAnalysis(text, allowUnicode: options.allowUnicode)
-            let length = Self.scalarCount(text.utf8) + (key.anchor?.count ?? 0) + tagText(key.tag).count
-            return !analysis.multiline && length <= 128
+            // A scalar is multi-line when it holds a line feed (`ScalarAnalysis.multiline`).
+            guard !text.utf8.contains(UInt8(ascii: "\n")) else { return false }
+            let length = Self.scalarCount(text.utf8) + (key.anchor?.count ?? 0) + writtenTag(key.tag).count
+            return length <= 128
         case .sequence(let elements): return elements.isEmpty
         case .mapping(let pairs): return pairs.isEmpty
         }
     }
 
     // MARK: Tags and anchors
+
+    /// ``tagText(_:)``, worked out once per tag and document.
+    private mutating func writtenTag(_ tag: YAML.Tag) -> String {
+        if let text = tagTexts[tag] { return text }
+        let text = tagText(tag)
+        tagTexts[tag] = text
+        return text
+    }
 
     static func isValidAnchor(_ anchor: String) -> Bool {
         !anchor.isEmpty
@@ -635,8 +647,9 @@ private struct Writer {
         let analysis = ScalarAnalysis(text, allowUnicode: options.allowUnicode)
         let style = chooseStyle(text, node: node, analysis: analysis, simpleKey: simpleKey)
         if let anchor = node.anchor { indicator("&" + anchor, needWhitespace: true) }
-        let implicitTag: YAML.Tag? = style == .plain ? schema.resolve(plain: text) : .str
-        if node.tag != implicitTag { indicator(tagText(node.tag), needWhitespace: true) }
+        // A plain `!!str` got that style because it resolves to `!!str` (`plainKeepsTag`): no need to resolve it again.
+        let implicitTag: YAML.Tag? = style == .plain && node.tag != .str ? schema.resolve(plain: text) : .str
+        if node.tag != implicitTag { indicator(writtenTag(node.tag), needWhitespace: true) }
         let allowBreaks = !simpleKey
         switch style {
         case .plain: writePlain(text, indent: indent, allowBreaks: allowBreaks)
@@ -677,7 +690,8 @@ private struct Writer {
     private func plainKeepsTag(_ text: String, node: YAML.Node) -> Bool {
         if node.tag == .str {
             return !text.isEmpty && schema.resolve(plain: text) == .str
-                && YAML.Schema.core.resolve(plain: text) == .str && YAML.Schema.yaml11.resolve(plain: text) == .str
+                && (schema == .core || YAML.Schema.core.resolve(plain: text) == .str)
+                && (schema == .yaml11 || YAML.Schema.yaml11.resolve(plain: text) == .str)
         }
         // A non-string tag is written explicitly unless the text resolves to it, and `!!null` may be empty.
         return !text.isEmpty || node.tag == .null
@@ -697,7 +711,9 @@ private struct Writer {
         _ text: Text, allowBreaks: Bool, doubling quote: UInt8?, lineBreak: (inout Writer) -> Void
     ) {
         let space = UInt8(ascii: " ")
-        guard allowBreaks, options.width != nil else {
+        // A text that ends within the width, as most do, has no space past it to break at. Doubled quotes widen it.
+        let doubled = quote.map { quote in text.count(where: { $0 == quote }) } ?? 0
+        guard allowBreaks, let width = options.width, column + text.count + doubled > width else {
             if let quote, text.contains(quote) {
                 for byte in text {
                     if byte == quote { put(byte: byte) }

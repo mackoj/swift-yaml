@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+### Performance
+
+Numbers are p50 on the 1.3 MB catalogue of `Benchmarks/`, before → after; the output is unchanged (#37).
+
+- `YAML.Emitter` works out the text of each tag once per document instead of once per mapping key, tells whether a
+  key spans lines without analysing it twice, resolves a plain string against each schema at most once, and writes a
+  scalar that ends within the width in one piece. Emitting a value: 48.0 ms / 210k allocations → 34.0 ms / 103k,
+  where Yams' `serialize` takes 35.7 ms / 606k. Emitting a node: 38.8 ms / 165k → 25.2 ms / 68k. Encoding the
+  catalogue to text: 70.9 ms / 390k → 56.3 ms / 283k.
+
 ## 1.0.0
 
 First stable release: the API of 1.0.0-rc.1, unchanged. The migration guide now says that a decoding error's
