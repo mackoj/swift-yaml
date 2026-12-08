@@ -220,6 +220,22 @@ I chose not to depend on [swift-binary-parsing](https://github.com/apple/swift-b
 experimental `Lifetimes` feature, pulls in swift-syntax for its macros and targets binary formats. Its ideas are here:
 typed throws and a struct-based error kind.
 
+## Performance
+
+swift-yaml 1.0.0 against Yams 6.3.0 on a generated 1.3 MB catalogue: median (p50) of a release build on an Apple
+silicon Mac, measured with package-benchmark. Allocations count the `malloc` calls of one run and bytes add up what
+they request: the work the allocator does, not the peak memory in use.
+
+| Task | swift-yaml | Yams | Time | swift-yaml allocations / bytes | Yams allocations / bytes |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Parse to a value (`YAML.Value(parsing:)` / `Yams.load`) | 72.4 ms | 227.0 ms | 3.1× faster | 551k / 70 MB | 2.71M / 931 MB |
+| Compose a node graph (`YAML.Document.parse` / `Yams.compose`) | 51.4 ms | 139.7 ms | 2.7× faster | 311k / 53 MB | 1.95M / 571 MB |
+| Decode with Codable (`YAML.Decoder` / `YAMLDecoder`) | 63.2 ms | 154.5 ms | 2.4× faster | 541k / 93 MB | 1.81M / 366 MB |
+| Encode with Codable (`YAML.Encoder` / `YAMLEncoder`) | 68.4 ms | 623.4 ms | 9.1× faster | 390k / 98 MB | 4.53M / 2.55 GB |
+| Emit YAML text (`YAML.Emitter` / `Yams.serialize`) | 47.0 ms | 34.5 ms | 1.4× slower | 210k / 38 MB | 606k / 38 MB |
+
+`swift package --package-path Benchmarks benchmark` reproduces them.
+
 ## Tests
 
 `swift test` runs the yaml-test-suite (events, JSON values, emitter round trips), the Yams ports, unit tests and the
