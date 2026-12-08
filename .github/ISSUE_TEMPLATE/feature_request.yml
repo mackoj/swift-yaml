@@ -1,0 +1,22 @@
+name: Feature request
+description: Propose a new API or behaviour, to agree on it before a pull request.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Use case
+      description: What are you trying to do, and what stops you today?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposal
+      description: The API or behaviour you suggest, with a short example. Say how Yams or the spec handles it, if they do.
+      render: swift
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives
+      description: Other ways you considered or use now.
