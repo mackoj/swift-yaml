@@ -1,9 +1,11 @@
 name: Soundness
 
+# Pull requests only: required checks must pass on a branch that is up to date with main before it merges, so a run
+# on the merge to main would repeat one already made, and the API breakage check has no base branch on a push.
 on:
   pull_request:
-  push:
-    branches: [main]
+    # `ready_for_review` runs the Swift checks a draft skipped.
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
 
 permissions:
@@ -11,16 +13,40 @@ permissions:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  # A new push to a pull request supersedes its last run; every commit on main keeps its own.
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: true
 
 jobs:
+  changes:
+    name: Changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      swift: ${{ steps.filter.outputs.swift }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Does the change touch Swift?
+        id: filter
+        env:
+          EVENT: ${{ github.event_name }}
+          DRAFT: ${{ github.event.pull_request.draft }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          BEFORE: ${{ github.event.before }}
+        run: .github/scripts/swift-changes.sh | tee -a "$GITHUB_OUTPUT"
+
   soundness:
     name: Soundness
+    needs: changes
     uses: swiftlang/github-workflows/.github/workflows/soundness.yml@e8b910942e79fb2c0654a87804d8f16e2304285c  # 0.0.19
     with:
-      # Diffs the public API against the pull request's base branch, which a push doesn't have.
-      api_breakage_check_enabled: ${{ github.event_name == 'pull_request' }}
+      # The checks that build or format Swift skip a change that doesn't touch it; the YAML, shell and symlink
+      # checks always run. The API breakage check diffs against the pull request's base branch, which a manual run
+      # doesn't have.
+      api_breakage_check_enabled: ${{ github.event_name == 'pull_request' && needs.changes.outputs.swift == 'true' }}
+      docs_check_enabled: ${{ needs.changes.outputs.swift == 'true' }}
+      format_check_enabled: ${{ needs.changes.outputs.swift == 'true' }}
       # Sources carry no per-file license header; the MIT LICENSE covers the package.
       license_header_check_enabled: false
       # Not adopted here: the word-list check flags ordinary terms like "hang" in error messages.
@@ -56,3 +82,22 @@ jobs:
           # Online audits (impostor commits, known-vulnerable actions) read public repositories.
           GH_TOKEN: ${{ github.token }}
         run: pipx run --spec zizmor==1.30.1 zizmor --format github .github/workflows
+
+  passed:
+    # The one check branch protection requires from this workflow: the reusable workflow's job names are its own.
+    name: Soundness passed
+    needs: [changes, soundness, actionlint, zizmor]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every job succeeded or was skipped
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          for result in $RESULTS; do
+            case "$result" in
+              success | skipped) ;;
+              *) echo "A job ended with '$result'."; exit 1 ;;
+            esac
+          done
