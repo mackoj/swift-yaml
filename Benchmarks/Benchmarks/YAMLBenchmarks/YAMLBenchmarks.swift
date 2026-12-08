@@ -115,6 +115,11 @@ let benchmarks: @Sendable () -> Void = {
     Benchmark("Emit YAML, large") { _ in
         blackHole(YAML.Emitter().emit(Fixtures.large))
     }
+    // A composed node, as `Yams: serialize` writes: no value to represent first.
+    let node = try! YAML.Document.parse(Fixtures.largeText)!.root
+    Benchmark("Emit nodes, large") { _ in
+        blackHole(try YAML.Emitter().emit(node))
+    }
     let yamsNode = try! Yams.compose(yaml: Fixtures.largeText)!
     Benchmark("Yams: serialize, large") { _ in
         blackHole(try Yams.serialize(node: yamsNode))
