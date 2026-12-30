@@ -237,7 +237,11 @@ extension YAML {
 
         /// The canonical YAML text of a float: `.inf`, `-.inf`, `.nan`, or the shortest decimal that reads back exactly,
         /// always with a `.` or an exponent so that it stays a float.
-        static func text(of value: Double) -> String {
+        package static func text(of value: Float) -> String {
+            value.isFinite ? text(of: Double(String(value)) ?? Double(value)) : text(of: Double(value))
+        }
+
+        package static func text(of value: Double) -> String {
             if value.isNaN { return ".nan" }
             if value.isInfinite { return value < 0 ? "-.inf" : ".inf" }
             let text = String(value)

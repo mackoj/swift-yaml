@@ -444,6 +444,115 @@ struct UnkeyedNodeContainer: UnkeyedDecodingContainer {
     }
 }
 
+// MARK: - Shared with the YAMLSerialization module
+
+/// The `YAMLSerialization` module's scalar rules, matching those of ``YAML/Decoder``.
+package enum ScalarReading {
+    /// Whether `node` reads as `nil`: a plain `null`, `~` or empty scalar, or an empty one tagged `!!null`.
+    package static func isNull(_ node: YAML.Node) -> Bool {
+        guard case .scalar(let text) = node.content else { return false }
+        return node.tag == .null && (node.scalarStyle == .plain || text.isEmpty)
+    }
+
+    /// The UTF-8 of `text`, the text of the scalar `node`, to read as a boolean or a number; `nil` for a scalar that
+    /// is a string on purpose (quoted, or tagged `!!str` while it would resolve to something else).
+    package static func typedBytes(_ node: YAML.Node, text: String, schema: YAML.Schema) -> [UInt8]? {
+        if node.tag == .str && (node.scalarStyle != .plain || schema.resolve(plain: text) != .str) { return nil }
+        return Array(text.utf8)
+    }
+
+    /// The boolean `bytes` spell: the core schema's forms, plus YAML 1.1's `yes`/`no`/`on`/`off` under the YAML 1.1
+    /// schema or an explicit `!!bool` tag.
+    package static func bool(_ bytes: [UInt8], tag: YAML.Tag, schema: YAML.Schema) -> Bool? {
+        tag == .bool || schema == .yaml11 ? ScalarSyntax.yaml11Bool(bytes) : ScalarSyntax.coreBool(bytes)
+    }
+
+    /// The number `bytes` spell, integer forms of the schema included.
+    package static func double(_ bytes: [UInt8], schema: YAML.Schema) -> Double? {
+        if let value = ScalarSyntax.integer(bytes, yaml11: schema == .yaml11) { return Double(value) }
+        return ScalarSyntax.double(bytes)
+    }
+
+    /// An integer that does not fit in the requested type.
+    package struct Overflow: Error {
+        package let value: Int
+    }
+
+    /// The integer `bytes` spell as a `T`, optionally accepting integral floats.
+    package static func integer<T: FixedWidthInteger>(
+        _ bytes: [UInt8], as type: T.Type, schema: YAML.Schema, lenient: Bool = false
+    ) -> Result<T, Overflow>? {
+        if let value = ScalarSyntax.integer(bytes, yaml11: schema == .yaml11) {
+            guard let exact = T(exactly: value) else { return .failure(Overflow(value: value)) }
+            return .success(exact)
+        }
+        let text = String(decoding: bytes, as: Unicode.UTF8.self)
+        if let value = T(text.filter { $0 != "_" && $0 != "+" }) { return .success(value) }
+        if lenient, let double = ScalarSyntax.double(bytes), let exact = T(exactly: double) { return .success(exact) }
+        return nil
+    }
+}
+
+extension YAML.Node {
+    /// A node that cannot be flattened into its mapping: the node, the key it is under and what is wrong with it.
+    package struct FlatteningFailure: Error {
+        package let node: YAML.Node
+        package let key: String
+        package let message: String
+    }
+
+    /// The flattened pairs in their resulting order.
+    package static func flattened(
+        _ pairs: [Pair], options: YAML.Options
+    ) throws(FlatteningFailure) -> [Pair] {
+        try flattened(pairs, options: options) { $0 }.values
+    }
+
+    /// The entries of a mapping by key text, in document order: `<<` merge keys applied when
+    /// ``YAML/Options/mergeKeys`` is on, repeated keys handled as ``YAML/Options/duplicateKeys`` says, pairs with a
+    /// non-scalar key left out. `entry` makes an entry of a pair.
+    private static func flattened<Entry>(
+        _ pairs: [Pair], options: YAML.Options, entry: (Pair) -> Entry
+    ) throws(FlatteningFailure) -> OrderedDictionary<String, Entry> {
+        var own = OrderedDictionary<String, Entry>()
+        var merged = OrderedDictionary<String, Entry>()
+        for pair in pairs {
+            if options.mergeKeys, pair.key.tag == .merge, pair.key.scalar != nil {
+                let sources: [YAML.Node]
+                switch pair.value.content {
+                case .mapping: sources = [pair.value]
+                case .sequence(let elements): sources = elements
+                case .scalar:
+                    throw FlatteningFailure(
+                        node: pair.value, key: "<<", message: "expected a mapping or a sequence of mappings to merge")
+                }
+                for source in sources {
+                    guard case .mapping(let sourcePairs) = source.content else {
+                        throw FlatteningFailure(node: source, key: "<<", message: "expected a mapping to merge")
+                    }
+                    for (key, value) in try flattened(sourcePairs, options: options, entry: entry)
+                    where merged[key] == nil {
+                        merged[key] = value
+                    }
+                }
+                continue
+            }
+            guard let key = pair.key.scalar else { continue }
+            if own[key] != nil {
+                switch options.duplicateKeys {
+                case .error: throw FlatteningFailure(node: pair.key, key: key, message: "duplicate key '\(key)'")
+                case .keepFirst: continue
+                case .keepLast: break
+                }
+            }
+            own[key] = entry(pair)
+        }
+        guard !merged.isEmpty else { return own }
+        for (key, value) in own { merged[key] = value }
+        return merged
+    }
+}
+
 // MARK: - Encoding
 
 extension YAML {

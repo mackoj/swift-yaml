@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- `YAMLSerialization` (experimental, behind the `Serialization` trait, off by default): `CommonYAMLDecoder` and
+  `CommonYAMLEncoder` read and write swift-serialization 0.1's `CommonDeserializable` and `CommonSerializable` types
+  as YAML. `SWIFT_SERIALIZATION=1` turns the trait on and raises the floor to OS 27; Swift 6.4 is required. Without
+  the trait, nothing changes: no dependency is fetched or built.
+
 ## 1.0.1
 
 Faster emitting, with the same output and the same API (#37, #40). Emitting a node is now 1.4× faster than Yams'
@@ -62,7 +69,7 @@ OpenAPIKit, swift-jsonpath, Swift Testing or Yams. `docs/migrating-from-yams.md`
 - `YAML.Node.aliasRange` (#7): where the `*name` a node was composed from is written, so editors, linters and span
   indexes can tell an alias from its anchored node. `range` is still the anchored node's.
 - `YAML.Encoder.nilEncoding`, also an `init` parameter: `.omit`, the default and what synthesized conformances do,
-  leaves a `nil` optional property out; `.null` writes it as `null`, as swift-serialization's `@CommonCodable` does.
+  leaves a `nil` optional property out; `.null` writes it as `null`, as swift-serialization's macros do.
 - `YAML.Decoder`'s `DecodingError`s carry a `YAML.Error` as their context's `underlyingError`, with the location of the
   node at fault, so a caller reads it without parsing the debug description. The messages are unchanged.
 

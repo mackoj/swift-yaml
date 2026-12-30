@@ -60,6 +60,17 @@ jobs:
         run: swift build -c release
       - name: Consumer smoke test
         run: swift build --package-path Consumer
+      - name: Test swift-serialization adapter
+        if: matrix.swift == '6.4'
+        run: SWIFT_SERIALIZATION=1 swift test
+      - name: Test minimum swift-serialization version
+        if: matrix.swift == '6.4'
+        run: |
+          SWIFT_SERIALIZATION=1 swift package resolve swift-serialization --version 0.1.0
+          SWIFT_SERIALIZATION=1 swift test --filter CommonYAMLCodingTests
+      - name: Serialization consumer smoke test
+        if: matrix.swift == '6.4'
+        run: SWIFT_SERIALIZATION=1 swift run --package-path Consumer
 
   macos:
     name: macOS (Xcode 26)
