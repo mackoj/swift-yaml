@@ -1,365 +1,278 @@
 #if Serialization
-internal import NewCodable
+internal import Serialization
 internal import YAML
 
-/// What every reader of one decoding shares.
-final class ReadingContext: Sendable {
-    let options: YAMLOptions
-    let schema: YAMLSchema
-
-    init(options: YAMLOptions, schema: YAMLSchema) {
-        self.options = options
-        self.schema = schema
-    }
+struct ReadingContext: Sendable {
+    let options: YAML.Options
+    let schema: YAML.Schema
 }
 
-/// A `CommonDecoder` over one node of a composed document.
-struct NodeReader: CommonDecoder {
-    typealias StructDecoder = MappingReader
-    typealias DictionaryDecoder = MappingReader
-    typealias ArrayDecoder = SequenceReader
-    typealias FieldDecoder = KeyReader
+struct NodeReader: CommonDeserializer {
+    typealias StructDeserializer = MappingReader
+    typealias DictionaryDeserializer = MappingReader
+    typealias ArrayDeserializer = SequenceReader
+    typealias FieldDeserializer = KeyReader
 
-    var node: YAMLNode
+    let node: YAML.Node
     let context: ReadingContext
-    var codingPath: CodingPath
+    let structurePath: StructurePath
 
-    func child(_ node: YAMLNode, key: String) -> NodeReader {
-        NodeReader(node: node, context: context, codingPath: codingPath.appending(key))
+    func child(_ node: YAML.Node, key: String) -> NodeReader {
+        NodeReader(node: node, context: context, structurePath: structurePath.appending(key))
     }
 
-    // MARK: Errors
-
-    var location: CodingError.Decoding.SourceLocation? {
-        node.range.map { .init(line: $0.start.line, column: $0.start.column, byteOffset: $0.start.offset) }
+    var location: DeserializationError.SourceLocation? {
+        node.range.map { .init(byteOffset: $0.start.offset, line: $0.start.line, column: $0.start.column) }
     }
 
-    func mismatch(_ expected: String) -> CodingError.Decoding {
+    func mismatch(_ expected: String) -> DeserializationError {
         let found: String
         switch node.content {
-        case .scalar(let scalar): found = "'\(scalar)'"
+        case .scalar: found = "a scalar"
         case .sequence: found = "a sequence"
         case .mapping: found = "a mapping"
         }
-        return CodingError.typeMismatch(
-            expectedTypeDescription: expected, actualValueDescription: found, at: codingPath, sourceLocation: location)
+        return .typeMismatch(expected: expected, found: found, at: structurePath, sourceLocation: location)
     }
 
-    func corrupted(_ message: String) -> CodingError.Decoding {
-        CodingError.dataCorrupted(at: codingPath, debugDescription: message, sourceLocation: location)
+    func corrupted(_ message: String) -> DeserializationError {
+        .dataCorrupted(at: structurePath, sourceLocation: location, message: message)
     }
 
-    // MARK: Collections
-
-    mutating func decodeStruct<T: ~Copyable>(
-        _ closure: (inout MappingReader) throws(CodingError.Decoding) -> T
-    ) throws(CodingError.Decoding) -> T {
+    consuming func beginStruct() throws(DeserializationError) -> MappingReader {
         guard case .mapping(let pairs) = node.content else { throw mismatch("a mapping") }
-        var reader = try MappingReader(pairs, parent: self)
-        return try closure(&reader)
+        return try MappingReader(pairs, parent: self)
     }
 
-    mutating func decodeDictionary<T: ~Copyable>(
-        _ closure: (inout MappingReader) throws(CodingError.Decoding) -> T
-    ) throws(CodingError.Decoding) -> T {
-        try decodeStruct(closure)
+    consuming func beginDictionary() throws(DeserializationError) -> MappingReader {
+        try beginStruct()
     }
 
-    mutating func decodeArray<T: ~Copyable>(
-        _ closure: (inout SequenceReader) throws(CodingError.Decoding) -> T
-    ) throws(CodingError.Decoding) -> T {
+    consuming func beginArray() throws(DeserializationError) -> SequenceReader {
         guard case .sequence(let elements) = node.content else { throw mismatch("a sequence") }
-        var reader = SequenceReader(elements: elements, parent: self)
-        return try closure(&reader)
+        return SequenceReader(elements: elements, parent: self)
     }
 
-    mutating func decodeEnumCase<T: ~Copyable>(
-        _ caseDecoder: (inout KeyReader) throws(CodingError.Decoding) -> Void,
-        associatedValues valueDecoder: (inout MappingReader) throws(CodingError.Decoding) -> T
-    ) throws(CodingError.Decoding) -> T {
+    consuming func beginEnumCase() throws(DeserializationError) -> MappingReader {
         switch node.content {
         case .scalar(let name) where !ScalarReading.isNull(node):
-            var field = KeyReader(key: name)
-            try caseDecoder(&field)
-            var values = try MappingReader([], parent: child(node, key: name))
-            return try valueDecoder(&values)
+            return try MappingReader(
+                [YAML.Node.Pair(YAML.Node(name), YAML.Node(mapping: []))], parent: self)
         case .mapping(let pairs) where pairs.count == 1:
-            guard let name = pairs[0].key.scalar else { throw mismatch("an enum case name") }
-            var field = KeyReader(key: name)
-            try caseDecoder(&field)
-            let associated = child(pairs[0].value, key: name)
-            switch associated.node.content {
-            case .mapping(let valuePairs):
-                var values = try MappingReader(valuePairs, parent: associated)
-                return try valueDecoder(&values)
-            case .scalar where ScalarReading.isNull(associated.node):
-                var values = try MappingReader([], parent: associated)
-                return try valueDecoder(&values)
-            default:
-                throw associated.mismatch("a mapping of associated values")
+            let pair = pairs[0]
+            if ScalarReading.isNull(pair.value) {
+                return try MappingReader([YAML.Node.Pair(pair.key, YAML.Node(mapping: []))], parent: self)
             }
+            return try MappingReader(pairs, parent: self)
         default:
-            throw mismatch("an enum case: its name, or a mapping from its name to its associated values")
+            throw mismatch("an enum case")
         }
     }
 
-    // MARK: Scalars
-
-    private func text(_ expected: String) throws(CodingError.Decoding) -> String {
+    private func text(_ expected: String) throws(DeserializationError) -> String {
         guard let text = node.scalar else { throw mismatch(expected) }
         return text
     }
 
-    /// The bytes of a scalar to read as a boolean or a number: a string on purpose is not one.
-    private func typedBytes(_ expected: String) throws(CodingError.Decoding) -> [UInt8] {
+    private func typedBytes(_ expected: String) throws(DeserializationError) -> [UInt8] {
         guard let bytes = ScalarReading.typedBytes(node, text: try text(expected), schema: context.schema) else {
             throw mismatch(expected)
         }
         return bytes
     }
 
-    private func integer<T: FixedWidthInteger>(_ type: T.Type) throws(CodingError.Decoding) -> T {
+    private func integer<T: FixedWidthInteger>(_ type: T.Type) throws(DeserializationError) -> T {
         let bytes = try typedBytes("\(T.self)")
-        switch ScalarReading.integer(bytes, as: type, schema: context.schema) {
+        switch ScalarReading.integer(bytes, as: type, schema: context.schema, lenient: context.options.lenientIntegers)
+        {
         case .success(let value): return value
         case .failure(let overflow): throw corrupted("\(overflow.value) does not fit in \(T.self)")
         case nil: throw mismatch("\(T.self)")
         }
     }
 
-    func decode(_: Bool.Type) throws(CodingError.Decoding) -> Bool {
+    consuming func deserialize(_: Bool.Type) throws(DeserializationError) -> Bool {
         guard let value = ScalarReading.bool(try typedBytes("Bool"), tag: node.tag, schema: context.schema) else {
             throw mismatch("Bool")
         }
         return value
     }
 
-    func decode(_ hint: Int.Type) throws(CodingError.Decoding) -> Int { try integer(hint) }
-    func decode(_ hint: Int8.Type) throws(CodingError.Decoding) -> Int8 { try integer(hint) }
-    func decode(_ hint: Int16.Type) throws(CodingError.Decoding) -> Int16 { try integer(hint) }
-    func decode(_ hint: Int32.Type) throws(CodingError.Decoding) -> Int32 { try integer(hint) }
-    func decode(_ hint: Int64.Type) throws(CodingError.Decoding) -> Int64 { try integer(hint) }
-    func decode(_ hint: Int128.Type) throws(CodingError.Decoding) -> Int128 { try integer(hint) }
-    func decode(_ hint: UInt.Type) throws(CodingError.Decoding) -> UInt { try integer(hint) }
-    func decode(_ hint: UInt8.Type) throws(CodingError.Decoding) -> UInt8 { try integer(hint) }
-    func decode(_ hint: UInt16.Type) throws(CodingError.Decoding) -> UInt16 { try integer(hint) }
-    func decode(_ hint: UInt32.Type) throws(CodingError.Decoding) -> UInt32 { try integer(hint) }
-    func decode(_ hint: UInt64.Type) throws(CodingError.Decoding) -> UInt64 { try integer(hint) }
-    func decode(_ hint: UInt128.Type) throws(CodingError.Decoding) -> UInt128 { try integer(hint) }
+    consuming func deserialize(_ type: Int.Type) throws(DeserializationError) -> Int { try integer(type) }
+    consuming func deserialize(_ type: Int8.Type) throws(DeserializationError) -> Int8 { try integer(type) }
+    consuming func deserialize(_ type: Int16.Type) throws(DeserializationError) -> Int16 { try integer(type) }
+    consuming func deserialize(_ type: Int32.Type) throws(DeserializationError) -> Int32 { try integer(type) }
+    consuming func deserialize(_ type: Int64.Type) throws(DeserializationError) -> Int64 { try integer(type) }
+    consuming func deserialize(_ type: Int128.Type) throws(DeserializationError) -> Int128 { try integer(type) }
+    consuming func deserialize(_ type: UInt.Type) throws(DeserializationError) -> UInt { try integer(type) }
+    consuming func deserialize(_ type: UInt8.Type) throws(DeserializationError) -> UInt8 { try integer(type) }
+    consuming func deserialize(_ type: UInt16.Type) throws(DeserializationError) -> UInt16 { try integer(type) }
+    consuming func deserialize(_ type: UInt32.Type) throws(DeserializationError) -> UInt32 { try integer(type) }
+    consuming func deserialize(_ type: UInt64.Type) throws(DeserializationError) -> UInt64 { try integer(type) }
+    consuming func deserialize(_ type: UInt128.Type) throws(DeserializationError) -> UInt128 { try integer(type) }
+    consuming func deserialize(_: Float.Type) throws(DeserializationError) -> Float {
+        Float(try deserialize(Double.self))
+    }
 
-    func decode(_ hint: Float.Type) throws(CodingError.Decoding) -> Float { Float(try decode(Double.self)) }
-
-    func decode(_ hint: Double.Type) throws(CodingError.Decoding) -> Double {
+    consuming func deserialize(_: Double.Type) throws(DeserializationError) -> Double {
         guard let value = ScalarReading.double(try typedBytes("Double"), schema: context.schema) else {
             throw mismatch("Double")
         }
         return value
     }
 
-    func decode(_: String.Type) throws(CodingError.Decoding) -> String {
-        try text("String")
-    }
+    consuming func deserialize(_: String.Type) throws(DeserializationError) -> String { try text("String") }
 
-    func decodeString<V: DecodingStringVisitor & ~Copyable>(
+    @_lifetime(immortal)
+    consuming func deserializeString<V: DeserializationStringVisitor & ~Copyable>(
         _ visitor: borrowing V
-    ) throws(CodingError.Decoding) -> V.DecodedValue {
+    ) throws(DeserializationError) -> V.DeserializedValue {
         try visitor.visitString(try text("a string"))
     }
 
-    func decodeNil() throws(CodingError.Decoding) -> Bool {
-        ScalarReading.isNull(node)
-    }
+    mutating func deserializeNil() throws(DeserializationError) -> Bool { ScalarReading.isNull(node) }
+    consuming func skip() throws(DeserializationError) {}
 
-    mutating func decodeOptional(
-        _ closure: (inout NodeReader) throws(CodingError.Decoding) -> Void
-    ) throws(CodingError.Decoding) {
-        guard !ScalarReading.isNull(node) else { return }
-        try closure(&self)
-    }
-
-    func decodeBytes<V: DecodingBytesVisitor>(visitor: V) throws(CodingError.Decoding) -> V.DecodedValue {
+    @_lifetime(immortal)
+    consuming func deserializeBytes<V: DeserializationBytesVisitor & ~Copyable>(
+        _ visitor: borrowing V
+    ) throws(DeserializationError) -> V.DeserializedValue {
         guard node.tag == .binary, let text = node.scalar else { throw mismatch("!!binary") }
         guard let bytes = Base64.decode(text) else { throw corrupted("invalid !!binary") }
-        return try visitor.visitBytes(bytes)
+        return try visitor.visitBytes(bytes.span.bytes)
     }
 
-    var supportsDecodeAny: Bool { true }
+    var supportsDeserializeAny: Bool { true }
 
-    /// Visits the node as what its tag says it is: a mapping, a sequence, `nil`, a boolean, an integer, a float,
-    /// bytes or a string.
-    mutating func decodeAny<V: CommonDecodingVisitor>(_ visitor: V) throws(CodingError.Decoding) -> V.DecodedValue {
+    @_lifetime(immortal)
+    consuming func deserializeAny<V: CommonDeserializationVisitor>(
+        _ visitor: V
+    ) throws(DeserializationError) -> V.DeserializedValue {
         switch node.content {
         case .mapping:
-            return try decodeStruct { reader throws(CodingError.Decoding) in try visitor.visit(decoder: &reader) }
+            var reader = try beginDictionary()
+            return try visitor.visit(deserializer: &reader)
         case .sequence:
-            return try decodeArray { reader throws(CodingError.Decoding) in try visitor.visit(decoder: &reader) }
+            var reader = try beginArray()
+            return try visitor.visit(deserializer: &reader)
         case .scalar(let text):
             switch node.tag {
             case .null where ScalarReading.isNull(node): return try visitor.visitNone()
-            case .bool: return try visitor.visit(try decode(Bool.self))
+            case .bool: return try visitor.visit(try deserialize(Bool.self))
             case .int:
                 let bytes = Array(text.utf8)
-                switch ScalarReading.integer(bytes, as: Int64.self, schema: context.schema) {
-                case .success(let value): return try visitor.visit(value)
-                default: break
+                if case .success(let value) = ScalarReading.integer(bytes, as: Int64.self, schema: context.schema) {
+                    return try visitor.visit(value)
                 }
                 if case .success(let value) = ScalarReading.integer(bytes, as: UInt64.self, schema: context.schema) {
                     return try visitor.visit(value)
                 }
-                return try visitor.visit(try decode(Double.self))
-            case .float: return try visitor.visit(try decode(Double.self))
-            case .binary: return try decodeBytes(visitor: visitor)
+                if case .success(let value) = ScalarReading.integer(bytes, as: Int128.self, schema: context.schema) {
+                    return try visitor.visit(value)
+                }
+                if case .success(let value) = ScalarReading.integer(bytes, as: UInt128.self, schema: context.schema) {
+                    return try visitor.visit(value)
+                }
+                return try visitor.visit(try deserialize(Double.self))
+            case .float: return try visitor.visit(try deserialize(Double.self))
+            case .binary: return try deserializeBytes(visitor)
             default: return try visitor.visitString(text)
             }
         }
     }
 
-    /// A `Decodable` type that is not `CommonDecodable`, through ``YAMLDecoder``.
     @_disfavoredOverload
-    func decode<D: Decodable>(_: D.Type) throws(CodingError.Decoding) -> D {
+    consuming func deserialize<D: Decodable>(_: D.Type) throws(DeserializationError) -> D {
         do {
-            return try YAMLDecoder(options: context.options).decode(D.self, from: node)
+            var options = context.options
+            options.schema = context.schema
+            return try YAML.Decoder(options: options).decode(D.self, from: node)
         } catch {
             throw corrupted("\(error)")
         }
     }
 }
 
-/// The name of a field or of an enum case.
-struct KeyReader: CommonFieldDecoder {
+struct KeyReader: CommonFieldDeserializer {
     let key: String
 
-    func decode<T: DecodingField>(_: T.Type) throws(CodingError.Decoding) -> T {
+    func deserialize<T: DeserializationField>(_: T.Type) throws(DeserializationError) -> T {
         try T.field(for: key)
     }
 
-    func matches(_ field: some DecodingField) -> Bool {
-        field.matches(key.utf8Span)
-    }
-
-    func matches(_ key: StaticString) -> Bool {
-        key.description == self.key
-    }
+    func matches(_ field: some DeserializationField) -> Bool { field.matches(key.utf8Span) }
 }
 
-/// The pairs of a mapping, merge keys applied, read in document order.
-struct MappingReader: CommonStructDecoder, CommonDictionaryDecoder {
-    typealias FieldDecoder = KeyReader
-    typealias ValueDecoder = NodeReader
-    typealias KeyDecoder = NodeReader
+struct MappingReader: CommonStructDeserializer, CommonDictionaryDeserializer {
+    typealias FieldDeserializer = KeyReader
+    typealias ValueDeserializer = NodeReader
+    typealias KeyDeserializer = NodeReader
 
-    private let keys: [String]
-    private let pairs: [YAMLNode.Pair]
+    private let pairs: [YAML.Node.Pair]
     private let parent: NodeReader
     private var index = 0
 
-    init(_ pairs: [YAMLNode.Pair], parent: NodeReader) throws(CodingError.Decoding) {
-        let entries: OrderedDictionary<String, YAMLNode.Pair>
+    init(_ pairs: [YAML.Node.Pair], parent: NodeReader) throws(DeserializationError) {
         do {
-            entries = try YAMLNode.flattened(pairs, options: parent.context.options)
+            self.pairs = try YAML.Node.flattened(pairs, options: parent.context.options)
         } catch {
             throw parent.child(error.node, key: error.key).corrupted(error.message)
         }
-        keys = entries.keys
-        self.pairs = entries.values
         self.parent = parent
     }
 
-    var codingPath: CodingPath { parent.codingPath }
-    var sizeHint: Int? { pairs.count }
+    var structurePath: StructurePath { parent.structurePath }
+    var capacityHint: Int? { pairs.count }
 
-    private func value(_ index: Int) -> NodeReader {
-        parent.child(pairs[index].value, key: keys[index])
+    mutating func nextField() throws(DeserializationError) -> KeyReader? {
+        guard index < pairs.count else { return nil }
+        return KeyReader(key: pairs[index].key.scalar ?? "")
     }
 
-    mutating func decodeExpectedOrderField(
-        required: Bool, matchingClosure: (UTF8Span) -> Bool,
-        andValue valueDecoderClosure: (inout NodeReader) throws(CodingError.Decoding) -> Void
-    ) throws(CodingError.Decoding) -> Bool {
-        guard index < pairs.count else { return !required }
-        let key = keys[index]
-        guard matchingClosure(key.utf8Span) else { return !required }
-        var reader = value(index)
-        try valueDecoderClosure(&reader)
+    mutating func nextKey() throws(DeserializationError) -> String? {
+        guard index < pairs.count else { return nil }
+        return pairs[index].key.scalar
+    }
+
+    mutating func nextKeyDeserializer() throws(DeserializationError) -> NodeReader? {
+        guard index < pairs.count else { return nil }
+        let pair = pairs[index]
+        return parent.child(pair.key, key: pair.key.scalar ?? "")
+    }
+
+    mutating func nextValue() throws(DeserializationError) -> NodeReader {
+        guard index < pairs.count else { throw parent.corrupted("missing mapping value") }
+        let pair = pairs[index]
         index += 1
-        return true
+        return parent.child(pair.value, key: pair.key.scalar ?? "")
     }
 
-    mutating func decodeEachField(
-        _ fieldDecoderClosure: (inout KeyReader) throws(CodingError.Decoding) -> Void,
-        andValue valueDecoderClosure: (inout NodeReader) throws(CodingError.Decoding) -> Void
-    ) throws(CodingError.Decoding) {
-        while index < pairs.count {
-            var field = KeyReader(key: keys[index])
-            try fieldDecoderClosure(&field)
-            var reader = value(index)
-            try valueDecoderClosure(&reader)
-            index += 1
-        }
+    mutating func expectField(
+        required: Bool, matchingClosure: (UTF8Span) -> Bool
+    ) throws(DeserializationError) -> NodeReader? {
+        guard index < pairs.count, let key = pairs[index].key.scalar, matchingClosure(key.utf8Span) else { return nil }
+        return try nextValue()
     }
 
-    mutating func decodeEachKeyAndValue(
-        _ closure: (String, inout NodeReader) throws(CodingError.Decoding) -> Bool
-    ) throws(CodingError.Decoding) {
-        while index < pairs.count {
-            var reader = value(index)
-            let stop = try closure(keys[index], &reader)
-            index += 1
-            if stop { return }
-        }
-    }
-
-    mutating func decodeEachKey(
-        _ keyDecodingClosure: (inout NodeReader) throws(CodingError.Decoding) -> Void,
-        andValue valueDecoderClosure: (inout NodeReader) throws(CodingError.Decoding) -> Void
-    ) throws(CodingError.Decoding) {
-        while try decodeKey(keyDecodingClosure, andValue: valueDecoderClosure) {}
-    }
-
-    mutating func decodeKey(
-        _ keyDecodingClosure: (inout NodeReader) throws(CodingError.Decoding) -> Void,
-        andValue valueDecoderClosure: (inout NodeReader) throws(CodingError.Decoding) -> Void
-    ) throws(CodingError.Decoding) -> Bool {
-        guard index < pairs.count else { return false }
-        var key = parent.child(pairs[index].key, key: keys[index])
-        try keyDecodingClosure(&key)
-        var reader = value(index)
-        try valueDecoderClosure(&reader)
-        index += 1
-        return true
-    }
+    consuming func finish() throws(DeserializationError) {}
 }
 
-/// The elements of a sequence, read in order.
-struct SequenceReader: CommonArrayDecoder {
-    typealias ElementDecoder = NodeReader
+struct SequenceReader: CommonArrayDeserializer {
+    typealias ElementDeserializer = NodeReader
+    let elements: [YAML.Node]
+    let parent: NodeReader
+    var index = 0
+    var structurePath: StructurePath { parent.structurePath }
+    var capacityHint: Int? { elements.count }
 
-    private let elements: [YAMLNode]
-    private let parent: NodeReader
-    private var index = 0
-
-    init(elements: [YAMLNode], parent: NodeReader) {
-        self.elements = elements
-        self.parent = parent
-    }
-
-    var codingPath: CodingPath { parent.codingPath }
-    var sizeHint: Int? { elements.count }
-
-    mutating func decodeNext<T: ~Copyable>(
-        _ closure: (inout NodeReader) throws(CodingError.Decoding) -> T
-    ) throws(CodingError.Decoding) -> T? {
+    mutating func nextElement() throws(DeserializationError) -> NodeReader? {
         guard index < elements.count else { return nil }
-        var reader = NodeReader(
-            node: elements[index], context: parent.context, codingPath: parent.codingPath.appending(index: index))
+        let reader = NodeReader(
+            node: elements[index], context: parent.context, structurePath: structurePath.appending(index: index))
         index += 1
-        return try closure(&reader)
+        return reader
     }
 
-    mutating func decodeEachElement(
-        _ closure: (inout NodeReader) throws(CodingError.Decoding) -> Void
-    ) throws(CodingError.Decoding) {
-        while try decodeNext(closure) != nil {}
-    }
+    consuming func finish() throws(DeserializationError) {}
 }
 #endif

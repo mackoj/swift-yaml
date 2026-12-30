@@ -4,21 +4,52 @@ on:
   push:
     branches: [main]
   pull_request:
+    # `ready_for_review` runs the Swift jobs a draft skipped.
+    types: [opened, synchronize, reopened, ready_for_review]
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  # A new push to a pull request supersedes its last run; every commit on main keeps its own.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  linux:
-    name: Linux (Swift 6.4)
+  changes:
+    name: Changes
     runs-on: ubuntu-latest
-    container: swift:6.4
+    timeout-minutes: 5
+    outputs:
+      swift: ${{ steps.filter.outputs.swift }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Does the change touch Swift?
+        id: filter
+        env:
+          EVENT: ${{ github.event_name }}
+          DRAFT: ${{ github.event.pull_request.draft }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          BEFORE: ${{ github.event.before }}
+        run: .github/scripts/swift-changes.sh | tee -a "$GITHUB_OUTPUT"
+
+  linux:
+    name: Linux (Swift ${{ matrix.swift }})
+    needs: changes
+    if: needs.changes.outputs.swift == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        swift: ["6.2", "6.3", "6.4"]
+    container: swift:${{ matrix.swift }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
       - name: Build (warnings are errors)
@@ -29,17 +60,60 @@ jobs:
         run: swift build -c release
       - name: Consumer smoke test
         run: swift build --package-path Consumer
+      - name: Test swift-serialization adapter
+        if: matrix.swift == '6.4'
+        run: SWIFT_SERIALIZATION=1 swift test
+      - name: Test minimum swift-serialization version
+        if: matrix.swift == '6.4'
+        run: |
+          SWIFT_SERIALIZATION=1 swift package resolve swift-serialization --version 0.1.0
+          SWIFT_SERIALIZATION=1 swift test --filter CommonYAMLCodingTests
+      - name: Serialization consumer smoke test
+        if: matrix.swift == '6.4'
+        run: SWIFT_SERIALIZATION=1 swift run --package-path Consumer
 
   macos:
-    name: macOS (Swift 6.4)
+    name: macOS (Xcode 26)
+    needs: changes
+    if: needs.changes.outputs.swift == 'true'
     runs-on: macos-26
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
+      - name: Toolchain version
+        id: toolchain
+        run: echo "hash=$(swift --version 2>&1 | shasum | cut -c1-12)" >> "$GITHUB_OUTPUT"
+      # The architecture rules build swift-llm-check and its dependencies, which change only with its
+      # Package.resolved: most of the job's time without a cache. Keyed on the toolchain, whose modules can't mix.
+      - name: Cache the architecture rules' build
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: Architecture/.build
+          key: architecture-${{ runner.os }}-${{ steps.toolchain.outputs.hash }}-${{ hashFiles('Architecture/Package.resolved') }}
       - name: Build (warnings are errors)
         run: swift build --build-tests
       - name: Test
         run: swift test
       - name: Architecture rules
         run: swift test --package-path Architecture
+
+  passed:
+    # The one check branch protection requires: it stays meaningful when the Swift jobs are skipped.
+    name: CI passed
+    needs: [changes, linux, macos]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every job succeeded or was skipped
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          for result in $RESULTS; do
+            case "$result" in
+              success | skipped) ;;
+              *) echo "A job ended with '$result'."; exit 1 ;;
+            esac
+          done

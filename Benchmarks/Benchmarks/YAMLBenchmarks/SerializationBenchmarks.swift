@@ -1,13 +1,13 @@
 #if SERIALIZATION
 import Benchmark
-import NewCodable
+import Serialization
 import YAML
 import YAMLSerialization
 
-/// `Book` for swift-serialization: the same fields, conformances from `@CommonCodable` instead of Codable.
-@CommonCodable
+/// `Book` for swift-serialization: the same fields, with macro-generated conformances instead of Codable.
+@CommonSerializable @CommonDeserializable
 struct CommonBook {
-    @CommonCodable
+    @CommonSerializable @CommonDeserializable
     struct Review {
         var stars: Int
         var by: String
@@ -23,16 +23,16 @@ struct CommonBook {
     var reviews: [Review]
 }
 
-@CommonCodable
+@CommonSerializable @CommonDeserializable
 struct CommonCatalogue {
-    @CommonCodable
+    @CommonSerializable @CommonDeserializable
     struct Store { var book: [CommonBook] }
     var store: Store
 }
 
 /// The Codable benchmarks of the catalogue again, through `CommonYAMLDecoder` and `CommonYAMLEncoder`. The
 /// `from nodes` and `to nodes` pairs leave parsing and emitting out, to compare the bridges alone.
-func serializationBenchmarks(nodes: YAMLNode) {
+func serializationBenchmarks(nodes: YAML.Node) {
     Benchmark("Common: decode catalogue, large") { _ in
         blackHole(try CommonYAMLDecoder().decode(CommonCatalogue.self, from: Fixtures.largeText))
     }

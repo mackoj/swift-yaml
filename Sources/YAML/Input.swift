@@ -24,25 +24,35 @@ enum Input {
         }
     }
 
-    /// Validated UTF-8 for `bytes`, without a leading byte order mark.
-    static func utf8(from bytes: [UInt8]) throws(YAMLError) -> [UInt8] {
-        let span = bytes.span
-        let (encoding, bomLength) = detect(span)
+    /// The bytes of `span` in an array.
+    static func copy(_ span: Span<UInt8>) -> [UInt8] {
+        // Not `Array(capacity:initializingWith:)`: Linux's standard library doesn't have it.
+        var output: [UInt8] = []
+        output.reserveCapacity(span.count)
+        for index in span.indices { output.append(span[index]) }
+        return output
+    }
+
+    /// Validated UTF-8 for `bytes`, without a leading byte order mark. A UTF-8 byte order mark is dropped in place:
+    /// when the caller's array is not shared (bytes copied in from `Data`, a slice or a span), no second array is made.
+    static func utf8(from bytes: consuming [UInt8]) throws(YAML.Error) -> [UInt8] {
+        let (encoding, bomLength) = detect(bytes.span)
         var utf8: [UInt8]
         switch encoding {
         case .utf8:
-            utf8 = bomLength == 0 ? bytes : Array(bytes[bomLength...])
+            utf8 = bytes
+            utf8.removeFirst(bomLength)
         case .utf16BE, .utf16LE:
-            utf8 = try transcodeUTF16(span, from: bomLength, bigEndian: encoding == .utf16BE)
+            utf8 = try transcodeUTF16(bytes.span, from: bomLength, bigEndian: encoding == .utf16BE)
         case .utf32BE, .utf32LE:
-            utf8 = try transcodeUTF32(span, from: bomLength, bigEndian: encoding == .utf32BE)
+            utf8 = try transcodeUTF32(bytes.span, from: bomLength, bigEndian: encoding == .utf32BE)
         }
         try validate(utf8.span)
         return utf8
     }
 
     /// Checks that `bytes` is well-formed UTF-8 made of YAML printable characters (`c-printable`, YAML 1.2 §5.1).
-    static func validate(_ bytes: Span<UInt8>) throws(YAMLError) {
+    static func validate(_ bytes: Span<UInt8>) throws(YAML.Error) {
         var index = 0
         let count = bytes.count
         while index < count {
@@ -83,7 +93,7 @@ enum Input {
 
     private static func transcodeUTF16(
         _ bytes: Span<UInt8>, from start: Int, bigEndian: Bool
-    ) throws(YAMLError)
+    ) throws(YAML.Error)
         -> [UInt8]
     {
         var units: [UInt16] = []
@@ -95,7 +105,7 @@ enum Input {
             units.append(high << 8 | low)
             index += 2
         }
-        if index < bytes.count { throw YAMLError(.invalidInput, "truncated UTF-16 code unit") }
+        if index < bytes.count { throw YAML.Error(.invalidInput, "truncated UTF-16 code unit") }
         var output: [UInt8] = []
         output.reserveCapacity(units.count)
         var decoder = Unicode.UTF16()
@@ -104,7 +114,7 @@ enum Input {
             switch decoder.decode(&iterator) {
             case .scalarValue(let scalar): append(scalar, to: &output)
             case .emptyInput: break loop
-            case .error: throw YAMLError(.invalidInput, "invalid UTF-16 sequence")
+            case .error: throw YAML.Error(.invalidInput, "invalid UTF-16 sequence")
             }
         }
         return output
@@ -112,7 +122,7 @@ enum Input {
 
     private static func transcodeUTF32(
         _ bytes: Span<UInt8>, from start: Int, bigEndian: Bool
-    ) throws(YAMLError)
+    ) throws(YAML.Error)
         -> [UInt8]
     {
         var output: [UInt8] = []
@@ -125,12 +135,12 @@ enum Input {
                 value = value << 8 | byte
             }
             guard let scalar = Unicode.Scalar(value) else {
-                throw YAMLError(.invalidInput, "invalid UTF-32 code unit 0x\(hex(value))")
+                throw YAML.Error(.invalidInput, "invalid UTF-32 code unit 0x\(hex(value))")
             }
             append(scalar, to: &output)
             index += 4
         }
-        if index < bytes.count { throw YAMLError(.invalidInput, "truncated UTF-32 code unit") }
+        if index < bytes.count { throw YAML.Error(.invalidInput, "truncated UTF-32 code unit") }
         return output
     }
 
@@ -138,12 +148,12 @@ enum Input {
         for unit in Unicode.UTF8.encode(scalar)! { output.append(unit) }
     }
 
-    private static func invalid(_ message: String, _ bytes: Span<UInt8>, _ offset: Int) -> YAMLError {
-        YAMLError(.invalidInput, message, at: location(of: offset, in: bytes))
+    private static func invalid(_ message: String, _ bytes: Span<UInt8>, _ offset: Int) -> YAML.Error {
+        YAML.Error(.invalidInput, message, at: location(of: offset, in: bytes))
     }
 
     /// The line and column of a byte offset, counted from the start.
-    static func location(of offset: Int, in bytes: Span<UInt8>) -> SourceLocation {
+    static func location(of offset: Int, in bytes: Span<UInt8>) -> YAML.SourceLocation {
         var line = 1
         var column = 1
         var index = 0
@@ -157,7 +167,7 @@ enum Input {
             }
             index += 1
         }
-        return SourceLocation(offset: offset, line: line, column: column)
+        return YAML.SourceLocation(offset: offset, line: line, column: column)
     }
 
     static func hex(_ value: UInt32) -> String {

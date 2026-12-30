@@ -1,158 +1,173 @@
 #if Serialization
-internal import NewCodable
+internal import Serialization
 internal import YAML
 
-/// A `CommonEncoder` that builds one node; a value that encodes nothing is `null`.
-struct NodeWriter: CommonEncoder {
-    typealias ArrayEncoder = SequenceWriter
-    typealias DictionaryEncoder = MappingWriter
-    typealias StructEncoder = MappingWriter
+final class NodeStorage {
+    var node = YAML.Node("null", tag: .null)
+}
 
-    var node = YAMLNode("null", tag: .null)
-    let codingPath: CodingPath
-    let options: YAMLEmitter.Options
+struct NodeWriter: CommonSerializer {
+    typealias ArraySerializer = SequenceWriter
+    typealias DictionarySerializer = MappingWriter
+    typealias StructSerializer = MappingWriter
+    typealias BytesSerializer = BytesWriter
 
-    init(codingPath: CodingPath, options: YAMLEmitter.Options) {
-        self.codingPath = codingPath
-        self.options = options
+    let storage: NodeStorage
+    let structurePath: StructurePath
+    let options: YAML.Emitter.Options
+
+    private func set(_ text: String, _ tag: YAML.Tag) { storage.node = YAML.Node(text, tag: tag) }
+    consuming func serializeNil() throws(SerializationError) { set("null", .null) }
+    consuming func serialize(_ value: Bool) throws(SerializationError) { set(value ? "true" : "false", .bool) }
+    consuming func serialize(_ value: Int) throws(SerializationError) { set(String(value), .int) }
+    consuming func serialize(_ value: Int8) throws(SerializationError) { set(String(value), .int) }
+    consuming func serialize(_ value: Int16) throws(SerializationError) { set(String(value), .int) }
+    consuming func serialize(_ value: Int32) throws(SerializationError) { set(String(value), .int) }
+    consuming func serialize(_ value: Int64) throws(SerializationError) { set(String(value), .int) }
+    consuming func serialize(_ value: Int128) throws(SerializationError) { set(String(value), .int) }
+    consuming func serialize(_ value: UInt) throws(SerializationError) { set(String(value), .int) }
+    consuming func serialize(_ value: UInt8) throws(SerializationError) { set(String(value), .int) }
+    consuming func serialize(_ value: UInt16) throws(SerializationError) { set(String(value), .int) }
+    consuming func serialize(_ value: UInt32) throws(SerializationError) { set(String(value), .int) }
+    consuming func serialize(_ value: UInt64) throws(SerializationError) { set(String(value), .int) }
+    consuming func serialize(_ value: UInt128) throws(SerializationError) { set(String(value), .int) }
+    consuming func serialize(_ value: Float) throws(SerializationError) { set(YAML.Emitter.text(of: value), .float) }
+    consuming func serialize(_ value: Double) throws(SerializationError) { set(YAML.Emitter.text(of: value), .float) }
+    consuming func serialize(_ value: String) throws(SerializationError) { set(value, .str) }
+    consuming func serializeString(_ value: UTF8Span) throws(SerializationError) { set(String(copying: value), .str) }
+
+    consuming func beginBytes(byteCount: Int?) throws(SerializationError) -> BytesWriter {
+        BytesWriter(storage: storage)
     }
 
-    private mutating func set(_ text: String, _ tag: YAMLTag) { node = YAMLNode(text, tag: tag) }
-
-    mutating func encodeNil() throws(CodingError.Encoding) { set("null", .null) }
-    mutating func encode(_ bool: Bool) throws(CodingError.Encoding) { set(bool ? "true" : "false", .bool) }
-    mutating func encode(_ value: Int) throws(CodingError.Encoding) { set(String(value), .int) }
-    mutating func encode(_ value: Int8) throws(CodingError.Encoding) { set(String(value), .int) }
-    mutating func encode(_ value: Int16) throws(CodingError.Encoding) { set(String(value), .int) }
-    mutating func encode(_ value: Int32) throws(CodingError.Encoding) { set(String(value), .int) }
-    mutating func encode(_ value: Int64) throws(CodingError.Encoding) { set(String(value), .int) }
-    mutating func encode(_ value: Int128) throws(CodingError.Encoding) { set(String(value), .int) }
-    mutating func encode(_ value: UInt) throws(CodingError.Encoding) { set(String(value), .int) }
-    mutating func encode(_ value: UInt8) throws(CodingError.Encoding) { set(String(value), .int) }
-    mutating func encode(_ value: UInt16) throws(CodingError.Encoding) { set(String(value), .int) }
-    mutating func encode(_ value: UInt32) throws(CodingError.Encoding) { set(String(value), .int) }
-    mutating func encode(_ value: UInt64) throws(CodingError.Encoding) { set(String(value), .int) }
-    mutating func encode(_ value: UInt128) throws(CodingError.Encoding) { set(String(value), .int) }
-    mutating func encode(_ value: Float) throws(CodingError.Encoding) { set(YAMLEmitter.text(of: value), .float) }
-    mutating func encode(_ value: Double) throws(CodingError.Encoding) { set(YAMLEmitter.text(of: value), .float) }
-    mutating func encodeString(_ string: String) throws(CodingError.Encoding) { set(string, .str) }
-    mutating func encodeString(_ span: UTF8Span) throws(CodingError.Encoding) { set(String(copying: span), .str) }
-
-    mutating func encodeBytes(_ bytes: some Sequence<UInt8>, count: Int?) throws(CodingError.Encoding) {
-        set(Base64.encode(Array(bytes)), .binary)
+    consuming func beginStruct(fieldCount: Int?) throws(SerializationError) -> MappingWriter {
+        MappingWriter(parent: self)
     }
 
-    mutating func encodeBytes(_ span: RawSpan) throws(CodingError.Encoding) {
-        // Every byte of the span is initialized, and a byte has no alignment to respect.
-        set(span.withUnsafeBytes { unsafe Base64.encode($0) }, .binary)
+    consuming func beginDictionary(pairCount: Int?) throws(SerializationError) -> MappingWriter {
+        MappingWriter(parent: self)
     }
 
-    mutating func encodeStructFields(
-        count: Int?, _ closure: (inout MappingWriter) throws(CodingError.Encoding) -> Void
-    ) throws(CodingError.Encoding) {
-        var writer = MappingWriter(capacity: count, parent: self)
-        try closure(&writer)
-        node = YAMLNode(mapping: writer.pairs)
+    consuming func beginArray(elementCount: Int?) throws(SerializationError) -> SequenceWriter {
+        SequenceWriter(parent: self)
     }
 
-    mutating func encodeDictionary(
-        elementCount: Int?, _ closure: (inout MappingWriter) throws(CodingError.Encoding) -> Void
-    ) throws(CodingError.Encoding) {
-        try encodeStructFields(count: elementCount, closure)
+    consuming func serializeEnumCase(_ name: UTF8Span) throws(SerializationError) {
+        storage.node = YAML.Node(mapping: [YAML.Node.Pair(YAML.Node(String(copying: name)), YAML.Node(mapping: []))])
     }
 
-    mutating func encodeArray(
-        elementCount: Int?, _ closure: (inout SequenceWriter) throws(CodingError.Encoding) -> Void
-    ) throws(CodingError.Encoding) {
-        var writer = SequenceWriter(capacity: elementCount, parent: self)
-        try closure(&writer)
-        node = YAMLNode(sequence: writer.elements)
+    consuming func beginEnumCase(
+        _ field: some SerializationField, associatedValueCount: Int
+    ) throws(SerializationError) -> MappingWriter {
+        let parent = self
+        return field.withUTF8Span { name in
+            let key = String(copying: name)
+            let nested = NodeWriter(
+                storage: parent.storage, structurePath: parent.structurePath.appending(key), options: parent.options)
+            return MappingWriter(parent: nested, caseName: key)
+        }
     }
 
-    mutating func encodeEnumCase(_ name: UTF8Span) throws(CodingError.Encoding) {
-        node = YAMLNode(mapping: [YAMLNode.Pair(YAMLNode(String(copying: name)), YAMLNode(mapping: []))])
-    }
-
-    mutating func encodeEnumCase(
-        _ name: UTF8Span, associatedValueCount: Int,
-        _ associatedValueClosure: (inout MappingWriter) throws(CodingError.Encoding) -> Void
-    ) throws(CodingError.Encoding) {
+    consuming func beginEnumCase(
+        _ name: UTF8Span, associatedValueCount: Int
+    ) throws(SerializationError) -> MappingWriter {
         let key = String(copying: name)
-        var values = NodeWriter(codingPath: codingPath.appending(key), options: options)
-        try values.encodeStructFields(count: associatedValueCount, associatedValueClosure)
-        node = YAMLNode(mapping: [YAMLNode.Pair(YAMLNode(key), values.node)])
+        let nested = NodeWriter(storage: storage, structurePath: structurePath.appending(key), options: options)
+        return MappingWriter(parent: nested, caseName: key)
     }
 
-    /// An `Encodable` type that is not `CommonEncodable`, through ``YAMLEncoder``.
     @_disfavoredOverload
-    mutating func encode(_ value: some Encodable) throws(CodingError.Encoding) {
+    consuming func serialize(_ value: some Encodable) throws(SerializationError) {
         do {
-            node = try YAMLEncoder(options: options).encodeNode(value)
+            storage.node = try YAML.Encoder(options: options).encodeNode(value)
         } catch {
-            throw CodingError.invalidEncodedValue(
-                valueDescription: "\(value)", at: codingPath, debugDescription: "\(error)")
+            throw .invalidValue("Encodable", at: structurePath, message: "\(error)")
         }
     }
 }
 
-/// The pairs of a mapping, in the order they are encoded.
-struct MappingWriter: CommonStructEncoder, CommonDictionaryEncoder {
-    typealias KeyEncoder = NodeWriter
-    typealias ValueEncoder = NodeWriter
+struct MappingWriter: CommonStructSerializer, CommonDictionarySerializer {
+    typealias KeySerializer = NodeWriter
+    typealias ValueSerializer = NodeWriter
 
-    private(set) var pairs: [YAMLNode.Pair] = []
-    private let parent: NodeWriter
+    let parent: NodeWriter
+    var caseName: String?
+    private var pairs: [(NodeStorage, NodeStorage)] = []
+    private var pendingKey: NodeStorage?
+    var structurePath: StructurePath { parent.structurePath }
 
-    init(capacity: Int?, parent: NodeWriter) {
+    init(parent: NodeWriter, caseName: String? = nil) {
         self.parent = parent
-        pairs.reserveCapacity(capacity ?? 0)
+        self.caseName = caseName
     }
 
-    var codingPath: CodingPath { parent.codingPath }
-
-    mutating func encode(
-        key: UTF8Span, valueEncoder: (inout NodeWriter) throws(CodingError.Encoding) -> Void
-    ) throws(CodingError.Encoding) {
-        let key = String(copying: key)
-        var value = NodeWriter(codingPath: parent.codingPath.appending(key), options: parent.options)
-        try valueEncoder(&value)
-        pairs.append(YAMLNode.Pair(YAMLNode(key), value.node))
+    mutating func valueSerializer(forKey key: UTF8Span) throws(SerializationError) -> NodeWriter {
+        let keyText = String(copying: key)
+        let keyStorage = NodeStorage()
+        keyStorage.node = YAML.Node(keyText)
+        let valueStorage = NodeStorage()
+        pairs.append((keyStorage, valueStorage))
+        return NodeWriter(
+            storage: valueStorage, structurePath: structurePath.appending(keyText), options: parent.options)
     }
 
-    mutating func encodeKey(
-        keyEncoder: (inout NodeWriter) throws(CodingError.Encoding) -> Void,
-        valueEncoder: (inout NodeWriter) throws(CodingError.Encoding) -> Void
-    ) throws(CodingError.Encoding) {
-        var key = NodeWriter(codingPath: parent.codingPath, options: parent.options)
-        try keyEncoder(&key)
-        var value = NodeWriter(
-            codingPath: parent.codingPath.appending(key.node.scalar ?? "\(key.node)"), options: parent.options)
-        try valueEncoder(&value)
-        pairs.append(YAMLNode.Pair(key.node, value.node))
+    mutating func keySerializer() throws(SerializationError) -> NodeWriter {
+        let key = NodeStorage()
+        pendingKey = key
+        return NodeWriter(storage: key, structurePath: structurePath, options: parent.options)
+    }
+
+    mutating func valueSerializer() throws(SerializationError) -> NodeWriter {
+        guard let key = pendingKey else { throw .custom("missing dictionary key", at: structurePath) }
+        pendingKey = nil
+        let value = NodeStorage()
+        pairs.append((key, value))
+        return NodeWriter(
+            storage: value, structurePath: structurePath.appending(key.node.scalar ?? ""), options: parent.options)
+    }
+
+    consuming func finish() throws(SerializationError) {
+        guard pendingKey == nil else { throw .custom("missing dictionary value", at: structurePath) }
+        let node = YAML.Node(mapping: pairs.map { YAML.Node.Pair($0.0.node, $0.1.node) })
+        if let caseName {
+            parent.storage.node = YAML.Node(mapping: [YAML.Node.Pair(YAML.Node(caseName), node)])
+        } else {
+            parent.storage.node = node
+        }
     }
 }
 
-/// The elements of a sequence, in the order they are encoded.
-struct SequenceWriter: CommonArrayEncoder {
-    typealias ElementEncoder = NodeWriter
+struct SequenceWriter: CommonArraySerializer {
+    typealias ElementSerializer = NodeWriter
+    let parent: NodeWriter
+    private var elements: [NodeStorage] = []
+    var structurePath: StructurePath { parent.structurePath }
 
-    private(set) var elements: [YAMLNode] = []
-    private let parent: NodeWriter
+    init(parent: NodeWriter) { self.parent = parent }
 
-    init(capacity: Int?, parent: NodeWriter) {
-        self.parent = parent
-        elements.reserveCapacity(capacity ?? 0)
+    mutating func elementSerializer() throws(SerializationError) -> NodeWriter {
+        let value = NodeStorage()
+        let path = structurePath.appending(index: elements.count)
+        elements.append(value)
+        return NodeWriter(storage: value, structurePath: path, options: parent.options)
     }
 
-    var codingPath: CodingPath { parent.codingPath }
+    consuming func finish() throws(SerializationError) {
+        parent.storage.node = YAML.Node(sequence: elements.map(\.node))
+    }
+}
 
-    mutating func encodeElement(
-        _ elementEncoder: (inout NodeWriter) throws(CodingError.Encoding) -> Void
-    ) throws(CodingError.Encoding) {
-        var element = NodeWriter(
-            codingPath: parent.codingPath.appending(index: elements.count), options: parent.options)
-        try elementEncoder(&element)
-        elements.append(element.node)
+struct BytesWriter: CommonBytesSerializer {
+    let storage: NodeStorage
+    var bytes: [UInt8] = []
+
+    mutating func serialize(_ byte: UInt8) throws(SerializationError) { bytes.append(byte) }
+    mutating func serialize(_ span: RawSpan) throws(SerializationError) {
+        // The borrowed span contains initialized bytes and is copied before its borrow ends.
+        bytes.append(contentsOf: span.withUnsafeBytes { unsafe Array($0) })
+    }
+    consuming func finish() throws(SerializationError) {
+        storage.node = YAML.Node(Base64.encode(bytes), tag: .binary)
     }
 }
 #endif

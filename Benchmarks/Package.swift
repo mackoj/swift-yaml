@@ -1,4 +1,4 @@
-// swift-tools-version: 6.4
+// swift-tools-version: 6.2
 import PackageDescription
 
 // swift-yaml's benchmarks, on ordo-one/package-benchmark (https://www.swift.org/blog/benchmarks/), side by side with
@@ -18,7 +18,7 @@ let package = Package(
         .package(url: "https://github.com/jpsim/Yams.git", from: "6.0.0"),
     ]
         + (serialization
-            ? [.package(url: "https://github.com/swiftlang/swift-serialization.git", .upToNextMinor(from: "0.0.1"))]
+            ? [.package(url: "https://github.com/swiftlang/swift-serialization.git", .upToNextMinor(from: "0.1.0"))]
             : []),
     targets: [
         .executableTarget(
@@ -31,7 +31,7 @@ let package = Package(
                 + (serialization
                     ? [
                         .product(name: "YAMLSerialization", package: "swift-yaml"),
-                        .product(name: "NewCodable", package: "swift-serialization"),
+                        .product(name: "Serialization", package: "swift-serialization"),
                     ]
                     : []),
             path: "Benchmarks/YAMLBenchmarks",

@@ -22,9 +22,10 @@ import Testing
 
     @Test func onlyTheSerializationBridgeImportsSwiftSerialization() {
         let bridge = "Sources/YAMLSerialization/File.swift"
-        let allowed = "public import NewCodable\npublic import YAML"
+        let allowed = "public import Serialization\npublic import YAML"
         #expect(Detect.imports(in: scope(allowed, at: bridge)).isEmpty)
         #expect(Detect.imports(in: scope("import Foundation", at: bridge)).map(\.location.line) == [1])
+        #expect(Detect.imports(in: scope("import NewCodable", at: bridge)).map(\.location.line) == [1])
         #expect(Detect.imports(in: scope(allowed)).map(\.location.line) == [1, 2])
     }
 
@@ -105,10 +106,13 @@ import Testing
         let found = Detect.publicTypesMissingConformances(
             in: scope(
                 """
-                public struct YAMLDecoder: Sendable {}
-                public struct YAMLEncoder {}
+                public enum YAML: Hashable, Sendable {}
+                extension YAML {
+                    public struct Decoder: Sendable {}
+                    public struct Encoder {}
+                }
                 """))
-        #expect(found.map(\.name) == ["YAMLEncoder"])
+        #expect(found.map(\.name) == ["Encoder"])
     }
 
     @Test func todoStubsAreFound() {

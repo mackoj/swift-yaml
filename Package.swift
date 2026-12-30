@@ -1,11 +1,11 @@
-// swift-tools-version: 6.4
+// swift-tools-version: 6.2
 import PackageDescription
 
 // The `Serialization` trait builds `YAMLSerialization`, a YAML format for swift-serialization
 // (https://github.com/swiftlang/swift-serialization), the successor to Codable: an experiment, off by default.
-// With the trait off, SwiftPM neither fetches nor builds swift-serialization. swift-serialization needs OS 27, and a
-// manifest cannot see which traits are on, so `SWIFT_SERIALIZATION=1` both raises the floor to 27 and turns the trait
-// on: `SWIFT_SERIALIZATION=1 swift test`.
+// With the trait off, SwiftPM neither fetches nor builds swift-serialization. swift-serialization 0.1 needs Swift 6.4
+// and OS 27. A manifest cannot see which traits are on, so `SWIFT_SERIALIZATION=1` raises the floor and turns the
+// trait on: `SWIFT_SERIALIZATION=1 swift test`.
 let serialization = Context.environment["SWIFT_SERIALIZATION"] == "1"
 
 let package = Package(
@@ -25,18 +25,19 @@ let package = Package(
         // YAML 1.2 (RFC 9512): parser, events, nodes, an order-preserving value, emitter and Codable.
         // Pure Swift: no Foundation, no dependencies.
         .library(name: "YAML", targets: ["YAML"]),
-        // YAML for swift-serialization's `CommonEncodable` and `CommonDecodable`. Empty without the trait.
+        // YAML for swift-serialization's `CommonSerializable` and `CommonDeserializable`. Empty without the trait.
         .library(name: "YAMLSerialization", targets: ["YAMLSerialization"]),
     ],
     traits: [
         .trait(
             name: "Serialization",
-            description: "Builds YAMLSerialization against swift-serialization. Needs OS 27: set SWIFT_SERIALIZATION=1."
+            description:
+                "Builds YAMLSerialization against swift-serialization. Needs Swift 6.4 and OS 27: set SWIFT_SERIALIZATION=1."
         ),
         .default(enabledTraits: serialization ? ["Serialization"] : []),
     ],
     dependencies: [
-        .package(url: "https://github.com/swiftlang/swift-serialization.git", .upToNextMinor(from: "0.0.1"))
+        .package(url: "https://github.com/swiftlang/swift-serialization.git", .upToNextMinor(from: "0.1.0"))
     ],
     targets: [
         .target(
@@ -49,21 +50,28 @@ let package = Package(
         ),
         .target(
             name: "YAMLSerialization",
-            dependencies: ["YAML", newCodable],
-            swiftSettings: strictSettings
+            dependencies: ["YAML", serializationDependency],
+            swiftSettings: strictSettings + serializationSettings
         ),
         .testTarget(
             name: "YAMLTests",
-            dependencies: ["YAML", "YAMLSerialization", newCodable],
+            dependencies: ["YAML", "YAMLSerialization", serializationDependency],
             exclude: ["Fixtures"],
-            swiftSettings: strictSettings
+            swiftSettings: strictSettings + serializationSettings
         ),
     ],
     swiftLanguageModes: [.v6]
 )
 
-var newCodable: Target.Dependency {
-    .product(name: "NewCodable", package: "swift-serialization", condition: .when(traits: ["Serialization"]))
+var serializationDependency: Target.Dependency {
+    .product(name: "Serialization", package: "swift-serialization", condition: .when(traits: ["Serialization"]))
+}
+
+var serializationSettings: [SwiftSetting] {
+    [
+        .enableExperimentalFeature("Lifetimes", .when(traits: ["Serialization"])),
+        .enableExperimentalFeature("SuppressedAssociatedTypesWithDefaults", .when(traits: ["Serialization"])),
+    ]
 }
 
 var strictSettings: [SwiftSetting] {

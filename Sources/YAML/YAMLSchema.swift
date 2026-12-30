@@ -1,88 +1,109 @@
-/// How untagged plain scalars are given a type (YAML 1.2 §10).
-///
-/// | Schema | `null` | `true`/`yes` | `0x1F` | `1_000` | `2001-12-14` | `<<` |
-/// |---|---|---|---|---|---|---|
-/// | ``failsafe`` | string | string | string | string | string | string |
-/// | ``json`` | null | bool / error | error | error | error | error |
-/// | ``core`` (default) | null | bool / string | int | string | string | merge |
-/// | ``yaml11`` | null | bool / bool | int | int | timestamp | merge |
-///
-/// ``core`` is the YAML 1.2 recommended schema and the one RFC 9512 assumes. ``yaml11`` reproduces the YAML 1.1 type
-/// repository (`yes`/`no`/`on`/`off` booleans, `0b`/`0`-prefixed and sexagesimal integers, timestamps); documents
-/// declaring `%YAML 1.1` use it automatically unless a schema is forced in ``YAMLOptions``.
-public struct YAMLSchema: Hashable, Sendable, CustomStringConvertible {
-    enum Rules: Hashable, Sendable {
-        case failsafe, json, core, yaml11
-    }
-
-    let rules: Rules
-
-    /// Every scalar is a string, every collection a generic sequence or mapping.
-    public static let failsafe = YAMLSchema(rules: .failsafe)
-    /// Only JSON literals: `null`, `true`, `false` and JSON numbers. Any other plain scalar is an error.
-    public static let json = YAMLSchema(rules: .json)
-    /// The YAML 1.2 core schema, a superset of JSON that also accepts `~`, `True`, `0o17`, `0x1F`, `.inf`, ...
-    public static let core = YAMLSchema(rules: .core)
-    /// The YAML 1.1 types, with merge keys and timestamps, as most YAML 1.1 implementations resolve them.
-    public static let yaml11 = YAMLSchema(rules: .yaml11)
-
-    public var description: String {
-        switch rules {
-        case .failsafe: "failsafe"
-        case .json: "json"
-        case .core: "core"
-        case .yaml11: "yaml11"
+extension YAML {
+    /// How untagged plain scalars are given a type (YAML 1.2 §10).
+    ///
+    /// | Schema | `null` | `true`/`yes` | `0x1F` | `1_000` | `2001-12-14` | `<<` |
+    /// |---|---|---|---|---|---|---|
+    /// | ``failsafe`` | string | string | string | string | string | string |
+    /// | ``json`` | null | bool / error | error | error | error | error |
+    /// | ``core`` (default) | null | bool / string | int | string | string | merge |
+    /// | ``yaml11`` | null | bool / bool | int | int | timestamp | merge |
+    ///
+    /// ``core`` is the YAML 1.2 recommended schema and the one RFC 9512 assumes. ``yaml11`` reproduces the YAML 1.1 type
+    /// repository (`yes`/`no`/`on`/`off` booleans, `0b`/`0`-prefixed and sexagesimal integers, timestamps); documents
+    /// declaring `%YAML 1.1` use it automatically unless a schema is forced in ``YAML/Options``.
+    public struct Schema: Hashable, Sendable, CustomStringConvertible {
+        enum Rules: Hashable, Sendable {
+            case failsafe, json, core, yaml11
         }
-    }
 
-    /// The tag an untagged plain scalar resolves to, or `nil` when the schema rejects it (only ``json`` does).
-    public func resolve(plain scalar: String) -> YAMLTag? {
-        let bytes = Array(scalar.utf8)
-        switch rules {
-        case .failsafe:
-            return .str
-        case .json:
-            if bytes == Array("null".utf8) { return .null }
-            if bytes == Array("true".utf8) || bytes == Array("false".utf8) { return .bool }
-            if ScalarSyntax.isJSONInteger(bytes) { return .int }
-            if ScalarSyntax.isJSONFloat(bytes) { return .float }
-            return nil
-        case .core:
-            guard let first = bytes.first else { return .null }
-            // Every non-string core form starts with one of these, so most strings are settled by one comparison.
-            switch first {
-            case UInt8(ascii: "~"), UInt8(ascii: "n"), UInt8(ascii: "N"):
-                if ScalarSyntax.isNull(bytes) { return .null }
-            case UInt8(ascii: "t"), UInt8(ascii: "T"), UInt8(ascii: "f"), UInt8(ascii: "F"):
-                if ScalarSyntax.coreBool(bytes) != nil { return .bool }
-            case UInt8(ascii: "<"):
-                if bytes == [0x3C, 0x3C] { return .merge }
-            case UInt8(ascii: "0")...UInt8(ascii: "9"), UInt8(ascii: "-"), UInt8(ascii: "+"), UInt8(ascii: "."):
-                if ScalarSyntax.isCoreIntegerSyntax(bytes) { return .int }
-                if ScalarSyntax.isCoreFloat(bytes) { return .float }
-            default: break
+        let rules: Rules
+
+        /// Every scalar is a string, every collection a generic sequence or mapping.
+        public static let failsafe = YAML.Schema(rules: .failsafe)
+        /// Only JSON literals: `null`, `true`, `false` and JSON numbers. Any other plain scalar is an error.
+        public static let json = YAML.Schema(rules: .json)
+        /// The YAML 1.2 core schema, a superset of JSON that also accepts `~`, `True`, `0o17`, `0x1F`, `.inf`, ...
+        public static let core = YAML.Schema(rules: .core)
+        /// The YAML 1.1 types, with merge keys and timestamps, as most YAML 1.1 implementations resolve them.
+        public static let yaml11 = YAML.Schema(rules: .yaml11)
+
+        public var description: String {
+            switch rules {
+            case .failsafe: "failsafe"
+            case .json: "json"
+            case .core: "core"
+            case .yaml11: "yaml11"
             }
-            return .str
-        case .yaml11:
-            guard let first = bytes.first else { return .null }
-            switch first {
-            case UInt8(ascii: "~"):
-                if ScalarSyntax.isNull(bytes) { return .null }
-            case UInt8(ascii: "n"), UInt8(ascii: "N"):
-                if ScalarSyntax.isNull(bytes) { return .null }
-                if ScalarSyntax.yaml11Bool(bytes) != nil { return .bool }
-            case UInt8(ascii: "<"):
-                if bytes == [0x3C, 0x3C] { return .merge }
-            case UInt8(ascii: "="):
-                if bytes.count == 1 { return .value }
-            case UInt8(ascii: "0")...UInt8(ascii: "9"), UInt8(ascii: "-"), UInt8(ascii: "+"), UInt8(ascii: "."):
-                if ScalarSyntax.isYAML11IntegerSyntax(bytes) { return .int }
-                if ScalarSyntax.isYAML11Float(bytes) { return .float }
-                if ScalarSyntax.isTimestamp(bytes) { return .timestamp }
-            default:
-                if ScalarSyntax.yaml11Bool(bytes) != nil { return .bool }
+        }
+
+        /// The tag an untagged plain scalar resolves to, or `nil` when the schema rejects it (only ``json`` does).
+        public func resolve(plain scalar: String) -> YAML.Tag? {
+            switch rules {
+            case .failsafe:
+                return .str
+            case .json:
+                let bytes = Array(scalar.utf8)
+                if bytes == Array("null".utf8) { return .null }
+                if bytes == Array("true".utf8) || bytes == Array("false".utf8) { return .bool }
+                if ScalarSyntax.isJSONInteger(bytes) { return .int }
+                if ScalarSyntax.isJSONFloat(bytes) { return .float }
+                return nil
+            case .core:
+                guard let first = scalar.utf8.first else { return .null }
+                // Every non-string core form starts with one of these, so most strings are settled by one comparison,
+                // without copying their bytes.
+                let bytes: [UInt8]
+                switch first {
+                case UInt8(ascii: "~"), UInt8(ascii: "n"), UInt8(ascii: "N"), UInt8(ascii: "t"), UInt8(ascii: "T"),
+                    UInt8(ascii: "f"), UInt8(ascii: "F"), UInt8(ascii: "<"), UInt8(ascii: "0")...UInt8(ascii: "9"),
+                    UInt8(ascii: "-"), UInt8(ascii: "+"), UInt8(ascii: "."):
+                    bytes = Array(scalar.utf8)
+                default: return .str
+                }
+                switch first {
+                case UInt8(ascii: "~"), UInt8(ascii: "n"), UInt8(ascii: "N"):
+                    if ScalarSyntax.isNull(bytes) { return .null }
+                case UInt8(ascii: "t"), UInt8(ascii: "T"), UInt8(ascii: "f"), UInt8(ascii: "F"):
+                    if ScalarSyntax.coreBool(bytes) != nil { return .bool }
+                case UInt8(ascii: "<"):
+                    if bytes == [0x3C, 0x3C] { return .merge }
+                case UInt8(ascii: "0")...UInt8(ascii: "9"), UInt8(ascii: "-"), UInt8(ascii: "+"), UInt8(ascii: "."):
+                    if ScalarSyntax.isCoreIntegerSyntax(bytes) { return .int }
+                    if ScalarSyntax.isCoreFloat(bytes) { return .float }
+                default: break
+                }
+                return .str
+            case .yaml11:
+                guard let first = scalar.utf8.first else { return .null }
+                // As for the core schema; a YAML 1.1 boolean also starts with y, Y, o or O.
+                let bytes: [UInt8]
+                switch first {
+                case UInt8(ascii: "~"), UInt8(ascii: "n"), UInt8(ascii: "N"), UInt8(ascii: "<"), UInt8(ascii: "="),
+                    UInt8(ascii: "0")...UInt8(ascii: "9"), UInt8(ascii: "-"), UInt8(ascii: "+"), UInt8(ascii: "."),
+                    UInt8(ascii: "t"), UInt8(ascii: "T"), UInt8(ascii: "f"), UInt8(ascii: "F"), UInt8(ascii: "y"),
+                    UInt8(ascii: "Y"), UInt8(ascii: "o"), UInt8(ascii: "O"):
+                    bytes = Array(scalar.utf8)
+                default: return .str
+                }
+                switch first {
+                case UInt8(ascii: "~"):
+                    if ScalarSyntax.isNull(bytes) { return .null }
+                case UInt8(ascii: "n"), UInt8(ascii: "N"):
+                    if ScalarSyntax.isNull(bytes) { return .null }
+                    if ScalarSyntax.yaml11Bool(bytes) != nil { return .bool }
+                case UInt8(ascii: "<"):
+                    if bytes == [0x3C, 0x3C] { return .merge }
+                case UInt8(ascii: "="):
+                    if bytes.count == 1 { return .value }
+                case UInt8(ascii: "0")...UInt8(ascii: "9"), UInt8(ascii: "-"), UInt8(ascii: "+"), UInt8(ascii: "."):
+                    if ScalarSyntax.isYAML11IntegerSyntax(bytes) { return .int }
+                    if ScalarSyntax.isYAML11Float(bytes) { return .float }
+                    if ScalarSyntax.isTimestamp(bytes) { return .timestamp }
+                default:
+                    if ScalarSyntax.yaml11Bool(bytes) != nil { return .bool }
+                }
+                return .str
             }
-            return .str
         }
     }
 }
@@ -104,25 +125,36 @@ enum ScalarSyntax {
     }
 
     static func matches(_ bytes: Bytes, anyOf words: [String]) -> Bool {
-        words.contains { $0.utf8.elementsEqual(bytes) }
+        words.contains { $0.utf8.count == bytes.count && $0.utf8.elementsEqual(bytes) }
+    }
+
+    /// The words the schemas recognize, built once rather than at each comparison.
+    enum Words {
+        static let null = ["~", "null", "Null", "NULL"]
+        static let `true` = ["true", "True", "TRUE"]
+        static let `false` = ["false", "False", "FALSE"]
+        static let yaml11True = ["yes", "Yes", "YES", "on", "On", "ON"]
+        static let yaml11False = ["no", "No", "NO", "off", "Off", "OFF"]
+        static let nan = [".nan", ".NaN", ".NAN"]
+        static let infinity = [".inf", ".Inf", ".INF"]
     }
 
     // MARK: null / bool
 
     static func isNull(_ bytes: Bytes) -> Bool {
-        bytes.isEmpty || matches(bytes, anyOf: ["~", "null", "Null", "NULL"])
+        bytes.isEmpty || matches(bytes, anyOf: Words.null)
     }
 
     static func coreBool(_ bytes: Bytes) -> Bool? {
-        if matches(bytes, anyOf: ["true", "True", "TRUE"]) { return true }
-        if matches(bytes, anyOf: ["false", "False", "FALSE"]) { return false }
+        if matches(bytes, anyOf: Words.true) { return true }
+        if matches(bytes, anyOf: Words.false) { return false }
         return nil
     }
 
     static func yaml11Bool(_ bytes: Bytes) -> Bool? {
         if let value = coreBool(bytes) { return value }
-        if matches(bytes, anyOf: ["yes", "Yes", "YES", "on", "On", "ON"]) { return true }
-        if matches(bytes, anyOf: ["no", "No", "NO", "off", "Off", "OFF"]) { return false }
+        if matches(bytes, anyOf: Words.yaml11True) { return true }
+        if matches(bytes, anyOf: Words.yaml11False) { return false }
         return nil
     }
 
@@ -221,11 +253,11 @@ enum ScalarSyntax {
 
     /// `[-+]?(\.[0-9]+|[0-9]+(\.[0-9]*)?)([eE][-+]?[0-9]+)? | [-+]?\.(inf|Inf|INF) | \.(nan|NaN|NAN)`
     static func isCoreFloat(_ bytes: Bytes) -> Bool {
-        if matches(bytes, anyOf: [".nan", ".NaN", ".NAN"]) { return true }
+        if matches(bytes, anyOf: Words.nan) { return true }
         var index = 0
         if index < bytes.count, bytes[index] == UInt8(ascii: "-") || bytes[index] == UInt8(ascii: "+") { index += 1 }
         let rest = Array(bytes[index...])
-        if matches(rest, anyOf: [".inf", ".Inf", ".INF"]) { return true }
+        if matches(rest, anyOf: Words.infinity) { return true }
         let integerStart = index
         while index < bytes.count, isDigit(bytes[index]) { index += 1 }
         var digits = index - integerStart
@@ -247,8 +279,8 @@ enum ScalarSyntax {
             if first == UInt8(ascii: "-") { sign = -1 }
             body.removeFirst()
         }
-        if matches(body, anyOf: [".inf", ".Inf", ".INF"]) { return sign * .infinity }
-        if matches(body, anyOf: [".nan", ".NaN", ".NAN"]) { return .nan }
+        if matches(body, anyOf: Words.infinity) { return sign * .infinity }
+        if matches(body, anyOf: Words.nan) { return .nan }
         if body.contains(UInt8(ascii: ":")) {
             var total = 0.0
             for part in body.split(separator: UInt8(ascii: ":"), omittingEmptySubsequences: false) {
@@ -343,11 +375,11 @@ enum ScalarSyntax {
 
     /// Yams' YAML 1.1 float forms (which, like PyYAML's, also accept integers with an exponent such as `1e3`).
     static func isYAML11Float(_ bytes: Bytes) -> Bool {
-        if matches(bytes, anyOf: [".nan", ".NaN", ".NAN"]) { return true }
+        if matches(bytes, anyOf: Words.nan) { return true }
         var index = 0
         if index < bytes.count, bytes[index] == UInt8(ascii: "-") || bytes[index] == UInt8(ascii: "+") { index += 1 }
         let signed = index > 0
-        if matches(Array(bytes[index...]), anyOf: [".inf", ".Inf", ".INF"]) { return true }
+        if matches(Array(bytes[index...]), anyOf: Words.infinity) { return true }
         guard index < bytes.count else { return false }
         if bytes[index] == UInt8(ascii: ".") {
             // `\.[0-9_]+([eE][-+][0-9]+)?`, unsigned only.
@@ -380,5 +412,5 @@ enum ScalarSyntax {
     }
 
     /// `YYYY-MM-DD` or `YYYY-M-D(T| +)h:mm:ss(.f)?( *(Z|±h(:mm)?))?`
-    static func isTimestamp(_ bytes: Bytes) -> Bool { YAMLTimestamp(bytes) != nil }
+    static func isTimestamp(_ bytes: Bytes) -> Bool { YAML.Timestamp(bytes) != nil }
 }
