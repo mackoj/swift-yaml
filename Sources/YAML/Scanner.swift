@@ -799,7 +799,7 @@ struct Scanner: ~Copyable {
                 advance(into: &bytes)
             }
         }
-        guard let string = String(validating: bytes, as: Unicode.UTF8.self) else {
+        guard let string = Input.string(validating: bytes) else {
             throw error("while parsing a tag", start, "found an invalid UTF-8 escape in a tag")
         }
         return string

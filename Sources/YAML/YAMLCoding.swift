@@ -38,7 +38,7 @@ extension YAML {
         }
 
         /// Decodes the only document of `bytes` (UTF-8, UTF-16 or UTF-32).
-        func decode<T: Decodable>(_ type: T.Type = T.self, from bytes: [UInt8]) throws -> T {
+        public func decode<T: Decodable>(_ type: T.Type = T.self, from bytes: [UInt8]) throws -> T {
             if let tape = tape(for: type, YAML.Parser(bytes: bytes, options: options)) {
                 return try decode(type, from: tape)
             }

@@ -10,7 +10,7 @@ struct YAMLTestSuiteValues {
     @Test(arguments: cases)
     func values(_ test: TestSuiteCase) throws {
         let expected = try JSONTestParser.parseAll(test.json ?? "").map(JSONComparable.init)
-        let actual = try YAML.Value.parseAll(bytes: test.input.span).map(JSONComparable.init)
+        let actual = try YAML.Value.parseAll(bytes: test.input).map(JSONComparable.init)
         #expect(actual == expected)
     }
 

@@ -13,9 +13,9 @@ the few places where the behaviour differs, from moving [Telaio](https://github.
 .product(name: "YAML", package: "swift-yaml"),
 ```
 
-The module is `YAML` (`import YAML`). Apple platforms need OS 26 (`Span`, `InlineArray`), so a package that declares
-an older floor must raise it: SwiftPM refuses a dependency whose platforms are newer than the package's, even behind
-a trait.
+The module is `YAML` (`import YAML`). Apple platforms need macOS 13, iOS 16, tvOS 16, watchOS 9 or
+visionOS 1, so a package that declares an older floor must raise it: SwiftPM refuses a dependency whose platforms are
+newer than the package's, even behind a trait.
 
 ## API map
 
@@ -37,7 +37,7 @@ a trait.
 | `Node("12", Tag(.implicit))` | `YAML.Node(plain: "12")` (`YAML.Node("12")` is the string `"12"`) |
 | `Node(pairs, tag)` | `YAML.Node(mapping: pairs.map { YAML.Node.Pair($0, $1) })` |
 | `YAMLDecoder().decode(T.self, from: string, userInfo:)` | `YAML.Decoder(userInfo:).decode(T.self, from: string)` |
-| `YAMLDecoder().decode(T.self, from: data)` | `YAML.Decoder().decode(T.self, from: data.span)` (a `Span<UInt8>`) |
+| `YAMLDecoder().decode(T.self, from: data)` | `YAML.Decoder().decode(T.self, from: data.span)` (a `Span<UInt8>`), or `Array(data)` before OS 26 |
 | `YAMLDecoder().decode(T.self, from: node)` | the same, with a `YAML.Node` |
 | `let encoder = YAMLEncoder(); encoder.options.sortKeys = true` | `var options = YAML.Emitter.Options(); options.sortKeys = true; YAML.Encoder(options: options)` |
 | `YamlError` (`.scanner`, `.parser`, `.composer`, …) | `YAML.Error` with `kind`, `message`, `context`, `location` |

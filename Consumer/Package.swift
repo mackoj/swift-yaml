@@ -5,7 +5,7 @@ import PackageDescription
 // CI builds it on Linux: `swift build --package-path Consumer`.
 let package = Package(
     name: "Consumer",
-    platforms: [.macOS(.v26), .iOS(.v26), .tvOS(.v26), .watchOS(.v26), .visionOS(.v26)],
+    platforms: [.macOS(.v13), .iOS(.v16), .tvOS(.v16), .watchOS(.v9), .visionOS(.v1)],
     dependencies: [
         .package(name: "swift-yaml", path: "..")
     ],

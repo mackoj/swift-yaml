@@ -24,8 +24,8 @@ A complete YAML 1.2 implementation in pure Swift — no Foundation, no dependenc
   (`YAML.Decoder` / `YAML.Encoder`) with merge keys and source locations in errors.
 - The Yams test suite, ported to swift-testing and this API, as the reference for what Yams users expect.
 - Swift 6.2 or later: typed throws, a `~Copyable` parser, strict memory safety, everything `Sendable`. No platform-specific
-  code: CI covers Linux and macOS; Apple platforms need OS 26. On Linux it links nothing but the standard library
-  and libm.
+  code: CI covers Linux and macOS. Apple platforms need macOS 13, iOS 16, tvOS 16, watchOS 9 or visionOS 1. On Linux
+  it links nothing but the standard library and libm.
 
 ## Installation
 
@@ -107,8 +107,9 @@ A node built in code with
 `YAML.Node("12")` is the string `"12"`; `YAML.Node(plain: "12")` is tagged as the schema resolves it (`!!int`), as if it
 had been parsed, so `YAML.Decoder` reads it as a number.
 
-Every entry point that takes bytes takes a borrowed `Span<UInt8>` in UTF-8, UTF-16 or UTF-32: pass `array.span` or
-`data.span`.
+Every entry point that takes bytes, in UTF-8, UTF-16 or UTF-32, takes a borrowed `Span<UInt8>` or a `[UInt8]`. Pass a span
+for memory you don't hold as an array, such as `data.span`, and an array as it is: it is read without the copy a span
+needs. `data.span` needs OS 26 on Apple platforms; before that, pass `Array(data)`.
 
 ### Fragments (RFC 9512)
 

@@ -84,7 +84,7 @@ enum Fragment {
             else { throw YAML.Error(.fragment, "'\(text)' has an invalid percent-encoding") }
             bytes.append(UInt8(high * 16 + low))
         }
-        guard let decoded = String(validating: bytes, as: Unicode.UTF8.self) else {
+        guard let decoded = Input.string(validating: bytes) else {
             throw YAML.Error(.fragment, "'\(text)' does not percent-decode to UTF-8")
         }
         return decoded

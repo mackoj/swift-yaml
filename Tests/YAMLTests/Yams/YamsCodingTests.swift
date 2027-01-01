@@ -425,7 +425,7 @@ import YAML
             var name: String
         }
 
-        let foo = try YAML.Decoder().decode(Foo.self, from: Array("name: Bird".utf8).span)
+        let foo = try YAML.Decoder().decode(Foo.self, from: Array("name: Bird".utf8))
         #expect(foo.name == "Bird")
     }
 
@@ -603,7 +603,7 @@ private enum BoolOrString: Equatable, Decodable {
             """
         let configuration = Container.DecodingConfiguration(nonDecodableObject: .init(property: "value"))
         let decoder = YAML.Decoder(userInfo: [Container.configurationKey: configuration])
-        let container = try decoder.decode(Container.self, from: Array(yaml.utf8).span)
+        let container = try decoder.decode(Container.self, from: Array(yaml.utf8))
 
         #expect(container.nonDecodableObject == configuration.nonDecodableObject)
         #expect(container.decodableObject == .init(name: "item1"), "correctly decodes the decodable object")
