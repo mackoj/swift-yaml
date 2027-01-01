@@ -1,6 +1,9 @@
 # Changelog
 
-## Unreleased
+## 1.1.0
+
+Runs on Apple platforms older than OS 26 (#46). The rest of the API is unchanged, and so is the speed: the README and
+site compare 1.1.0 with Yams 6.4.1.
 
 ### Added
 
