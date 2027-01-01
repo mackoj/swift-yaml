@@ -417,6 +417,9 @@ struct Scanner: ~Copyable {
         }
         unrollIndent(to: -1)
         try removeSimpleKey()
+        // No `:` can follow in the collections left open either: a key still possible there would ask for more tokens
+        // after the last one, without end.
+        for level in simpleKeys.indices { simpleKeys[level].possible = false }
         simpleKeyAllowed = false
         append(.streamEnd, from: mark)
     }
