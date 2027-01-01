@@ -192,6 +192,13 @@ struct Scanner: ~Copyable {
         mark.column += 1
     }
 
+    /// Moves to `end`, a character boundary further on the same line.
+    @inline(__always) private mutating func advance(to end: Int) {
+        // A character is one column, however many bytes it takes: continuation bytes don't count.
+        for index in mark.index..<end where input[index] & 0xC0 != 0x80 { mark.column += 1 }
+        mark.index = end
+    }
+
     /// Moves past one non-break character, appending it to `buffer`.
     @inline(__always) private mutating func advance(into buffer: inout [UInt8]) {
         let width = Self.width(peek())
@@ -846,7 +853,10 @@ struct Scanner: ~Copyable {
             trailingBreaks.removeAll(keepingCapacity: true)
             leadingBlank = Self.isBlank(peek())
             let lineStart = content.count
-            while !Self.isBreakOrEnd(peek()) { advance(into: &content) }
+            var lineEnd = mark.index
+            while !Self.isBreakOrEnd(input[lineEnd]) { lineEnd += 1 }
+            content.append(contentsOf: input[mark.index..<lineEnd])
+            advance(to: lineEnd)
             if peek() == 0 {
                 // The end of the input ends the last line without a line break to keep (b-chomped-last, YAML 1.2
                 // §8.1.1.2), as libyaml reads it. The yaml-test-suite (L24T/01) still expects one after a last line
@@ -912,7 +922,17 @@ struct Scanner: ~Copyable {
     private mutating func scanFlowScalar(double: Bool) throws(YAML.Error) -> String {
         let start = mark
         let context = "while scanning a quoted scalar"
+        let quote = double ? UInt8(ascii: "\"") : UInt8(ascii: "'")
         advance()
+        // Most quoted scalars end on their line without an escape: their text is a slice of the input.
+        var close = mark.index
+        while Self.isBlank(input[close]) || Self.isQuotedContent(input[close], double: double) { close += 1 }
+        if input[close] == quote && (double || input[close + 1] != quote) {
+            let text = String(decoding: input[mark.index..<close], as: Unicode.UTF8.self)
+            advance(to: close)
+            advance()
+            return text
+        }
         var content: [UInt8] = []
         var leadingBreak: [UInt8] = []
         var trailingBreaks: [UInt8] = []
@@ -930,7 +950,7 @@ struct Scanner: ~Copyable {
                     content.append(UInt8(ascii: "'"))
                     advance()
                     advance()
-                } else if char == (double ? UInt8(ascii: "\"") : UInt8(ascii: "'")) {
+                } else if char == quote {
                     break
                 } else if double && char == UInt8(ascii: "\\") && Self.isBreak(peek(1)) {
                     advance()
@@ -940,10 +960,13 @@ struct Scanner: ~Copyable {
                 } else if double && char == UInt8(ascii: "\\") {
                     try scanEscape(into: &content, start: start)
                 } else {
-                    advance(into: &content)
+                    var runEnd = mark.index
+                    while Self.isQuotedContent(input[runEnd], double: double) { runEnd += 1 }
+                    content.append(contentsOf: input[mark.index..<runEnd])
+                    advance(to: runEnd)
                 }
             }
-            if peek() == (double ? UInt8(ascii: "\"") : UInt8(ascii: "'")) { break }
+            if peek() == quote { break }
 
             // Whitespace and line breaks fold.
             var lineIndent = Int.max
@@ -982,6 +1005,12 @@ struct Scanner: ~Copyable {
         }
         advance()
         return String(decoding: content, as: Unicode.UTF8.self)
+    }
+
+    /// Whether `byte` stands for itself inside a quoted scalar: not a blank, a break, the end, a quote or an escape.
+    @inline(__always) private static func isQuotedContent(_ byte: UInt8, double: Bool) -> Bool {
+        !isBlankOrEnd(byte)
+            && (double ? byte != UInt8(ascii: "\"") && byte != UInt8(ascii: "\\") : byte != UInt8(ascii: "'"))
     }
 
     private mutating func scanEscape(into content: inout [UInt8], start: Mark) throws(YAML.Error) {
@@ -1029,10 +1058,11 @@ struct Scanner: ~Copyable {
     }
 
     private mutating func scanPlainScalar(end: inout Mark) throws(YAML.Error) -> String {
+        // The text is a slice of the input, up to `end`, until a line break folds: `content` has the lines before.
         var content: [UInt8] = []
+        var lineStart = mark.index
         var leadingBreak: [UInt8] = []
         var trailingBreaks: [UInt8] = []
-        var whitespaces: [UInt8] = []
         var leadingBlanks = false
         let scalarIndent = indent + 1
         let start = mark
@@ -1041,30 +1071,21 @@ struct Scanner: ~Copyable {
             if isDocumentIndicator(UInt8(ascii: "-")) || isDocumentIndicator(UInt8(ascii: ".")) { break }
             if peek() == UInt8(ascii: "#") { break }
 
-            while !Self.isBlankOrEnd(peek()) {
-                let char = peek()
-                if char == UInt8(ascii: ":") {
-                    let next = peek(1)
-                    if Self.isBlankOrEnd(next) || flowLevel > 0 && Self.isFlowIndicator(next) { break }
-                } else if flowLevel > 0 && Self.isFlowIndicator(char) {
-                    break
-                }
-                if leadingBlanks || !whitespaces.isEmpty {
-                    if leadingBlanks {
-                        if leadingBreak.first == 0x0A && trailingBreaks.isEmpty {
-                            content.append(0x20)
-                        } else {
-                            content.append(contentsOf: trailingBreaks)
-                        }
-                        leadingBreak.removeAll(keepingCapacity: true)
-                        trailingBreaks.removeAll(keepingCapacity: true)
-                        leadingBlanks = false
+            let runEnd = plainRunEnd()
+            if runEnd > mark.index {
+                if leadingBlanks {
+                    content.append(contentsOf: input[lineStart..<end.index])
+                    lineStart = mark.index
+                    if leadingBreak.first == 0x0A && trailingBreaks.isEmpty {
+                        content.append(0x20)
                     } else {
-                        content.append(contentsOf: whitespaces)
-                        whitespaces.removeAll(keepingCapacity: true)
+                        content.append(contentsOf: trailingBreaks)
                     }
+                    leadingBreak.removeAll(keepingCapacity: true)
+                    trailingBreaks.removeAll(keepingCapacity: true)
+                    leadingBlanks = false
                 }
-                advance(into: &content)
+                advance(to: runEnd)
                 end = mark
             }
 
@@ -1081,9 +1102,8 @@ struct Scanner: ~Copyable {
                                 "found a tab character that violates indentation")
                         }
                     }
-                    if !leadingBlanks { advance(into: &whitespaces) } else { advance() }
+                    advance()
                 } else if !leadingBlanks {
-                    whitespaces.removeAll(keepingCapacity: true)
                     readBreak(into: &leadingBreak)
                     leadingBlanks = true
                 } else {
@@ -1096,6 +1116,25 @@ struct Scanner: ~Copyable {
             }
         }
         if leadingBlanks { simpleKeyAllowed = true }
+        let lastLine = input[lineStart..<end.index]
+        if content.isEmpty { return String(decoding: lastLine, as: Unicode.UTF8.self) }
+        content.append(contentsOf: lastLine)
         return String(decoding: content, as: Unicode.UTF8.self)
+    }
+
+    /// Where the plain scalar's text stops on this line: at a blank, a break, the end, a `:` that is a value indicator
+    /// or, in flow context, a flow indicator.
+    private func plainRunEnd() -> Int {
+        var index = mark.index
+        while !Self.isBlankOrEnd(input[index]) {
+            if input[index] == UInt8(ascii: ":") {
+                let next = input[index + 1]
+                if Self.isBlankOrEnd(next) || flowLevel > 0 && Self.isFlowIndicator(next) { break }
+            } else if flowLevel > 0 && Self.isFlowIndicator(input[index]) {
+                break
+            }
+            index += 1
+        }
+        return index
     }
 }
