@@ -203,4 +203,10 @@ struct YAMLValueTests {
         #expect(try YAML.Value(parsing: "--- >\n  a\n  b") == "a b")
         #expect(try YAML.Value(parsing: "--- |\n  a\n") == "a\n")
     }
+
+    @Test(arguments: ["{{", "{{a", "{[a", "{{a: 1", "{{a,", "{{{", "{[{a", "- {{a\n"])
+    func anUnclosedCollectionInAFlowMappingIsAnError(_ yaml: String) {
+        // The key still possible in the outer mapping must not ask for tokens past the end of the input.
+        #expect(throws: YAML.Error.self) { try YAML.Value(parsing: yaml) }
+    }
 }
