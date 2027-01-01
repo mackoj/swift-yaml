@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.0.2
+
+Fixes a hang on malformed input and reads YAML faster, with the same API. Updating is recommended for anything that
+parses YAML it does not control. The README and site compare 1.0.2 with Yams 6.4.1, time and memory.
+
+### Fixed
+
+- An unclosed collection inside a flow mapping, such as `{{` or `{[a`, made the parser loop without end while its
+  memory grew. It now throws a `YAML.Error`, like other unclosed collections. Every earlier 1.0 release is affected
+  (#43).
+
+### Performance
+
+- The scanner copies scalars in runs of bytes instead of one character at a time, and builds a plain or quoted scalar
+  that stays on one line straight from the input. On the 1.3 MB catalogue of `Benchmarks/`, parsing to a value is now
+  3.8× faster than Yams, composing nodes 3.5× and decoding with Codable 3.1× (#44).
+
 ## 1.0.1
 
 Faster emitting, with the same output and the same API (#37, #40). Emitting a node is now 1.4× faster than Yams'

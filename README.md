@@ -222,17 +222,17 @@ typed throws and a struct-based error kind.
 
 ## Performance
 
-swift-yaml 1.0.1 against Yams 6.3.0 on a generated 1.3 MB catalogue: median (p50) of a release build on an Apple
+swift-yaml 1.0.2 against Yams 6.4.1 on a generated 1.3 MB catalogue: median (p50) of a release build on an Apple
 silicon Mac, measured with package-benchmark. Allocations count the `malloc` calls of one run and bytes add up what
 they request: the work the allocator does, not the peak memory in use.
 
 | Task | swift-yaml | Yams | Time | swift-yaml allocations / bytes | Yams allocations / bytes |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Parse to a value (`YAML.Value(parsing:)` / `Yams.load`) | 73.9 ms | 227.7 ms | 3.1× faster | 551k / 70 MB | 2.71M / 931 MB |
-| Compose a node graph (`YAML.Document.parse` / `Yams.compose`) | 49.6 ms | 136.2 ms | 2.7× faster | 311k / 53 MB | 1.95M / 571 MB |
-| Decode with Codable (`YAML.Decoder` / `YAMLDecoder`) | 60.3 ms | 155.5 ms | 2.6× faster | 541k / 93 MB | 1.81M / 366 MB |
-| Encode with Codable (`YAML.Encoder` / `YAMLEncoder`) | 54.3 ms | 587.2 ms | 10.8× faster | 283k / 92 MB | 4.53M / 2.55 GB |
-| Emit YAML text from a node (`YAML.Emitter` / `Yams.serialize`) | 24.6 ms | 35.0 ms | 1.4× faster | 68k / 7.6 MB | 606k / 38 MB |
+| Parse to a value (`YAML.Value(parsing:)` / `Yams.load`) | 58.8 ms | 224.7 ms | 3.8× faster | 416k / 66 MB | 2.74M / 947 MB |
+| Compose a node graph (`YAML.Document.parse` / `Yams.compose`) | 39.3 ms | 139.2 ms | 3.5× faster | 176k / 48 MB | 1.98M / 582 MB |
+| Decode with Codable (`YAML.Decoder` / `YAMLDecoder`) | 50.7 ms | 155.1 ms | 3.1× faster | 406k / 89 MB | 1.84M / 377 MB |
+| Encode with Codable (`YAML.Encoder` / `YAMLEncoder`) | 55.2 ms | 563.6 ms | 10.2× faster | 283k / 92 MB | 4.53M / 2.55 GB |
+| Emit YAML text from a node (`YAML.Emitter` / `Yams.serialize`) | 24.8 ms | 34.2 ms | 1.4× faster | 68k / 7.6 MB | 606k / 38 MB |
 
 `swift package --package-path Benchmarks benchmark` reproduces them.
 
