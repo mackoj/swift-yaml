@@ -676,7 +676,7 @@ struct YamsYamlErrorTests {
         // Adapted: swift-yaml detects the encoding itself (UTF-16 input is valid), so bytes that are not valid in any
         // Unicode encoding are used instead.
         let error = #expect(throws: YAML.Error.self) {
-            try YAML.Document.parse(bytes: (Array("emoji: ".utf8) + [0xC3, 0x28]).span)
+            try YAML.Document.parse(bytes: Array("emoji: ".utf8) + [0xC3, 0x28])
         }
         #expect(error?.kind == .invalidInput)
     }

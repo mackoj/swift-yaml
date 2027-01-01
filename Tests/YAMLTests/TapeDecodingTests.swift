@@ -74,7 +74,7 @@ struct TapeDecodingTests {
         #expect(books[0].reviews[1].stars == 4)
         #expect(books[1].ratings.count == 10)
         #expect(books[1].raw?.range != nil)
-        #expect(try YAML.Decoder().decode([Book].self, from: Array(Self.books.utf8).span) == books)
+        #expect(try YAML.Decoder().decode([Book].self, from: Array(Self.books.utf8)) == books)
     }
 
     @Test func onlyAliasesMergeKeysAndErrorsAreComposed() {

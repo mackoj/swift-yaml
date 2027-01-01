@@ -7,7 +7,7 @@ enum Input {
     enum Encoding { case utf8, utf16BE, utf16LE, utf32BE, utf32LE }
 
     /// The encoding and the length of the byte order mark, if any.
-    static func detect(_ bytes: Span<UInt8>) -> (Encoding, bomLength: Int) {
+    static func detect(_ bytes: [UInt8]) -> (Encoding, bomLength: Int) {
         let count = bytes.count
         func at(_ index: Int) -> UInt8? { index < count ? bytes[index] : nil }
         switch (at(0), at(1), at(2), at(3)) {
@@ -36,23 +36,23 @@ enum Input {
     /// Validated UTF-8 for `bytes`, without a leading byte order mark. A UTF-8 byte order mark is dropped in place:
     /// when the caller's array is not shared (bytes copied in from `Data`, a slice or a span), no second array is made.
     static func utf8(from bytes: consuming [UInt8]) throws(YAML.Error) -> [UInt8] {
-        let (encoding, bomLength) = detect(bytes.span)
+        let (encoding, bomLength) = detect(bytes)
         var utf8: [UInt8]
         switch encoding {
         case .utf8:
             utf8 = bytes
             utf8.removeFirst(bomLength)
         case .utf16BE, .utf16LE:
-            utf8 = try transcodeUTF16(bytes.span, from: bomLength, bigEndian: encoding == .utf16BE)
+            utf8 = try transcodeUTF16(bytes, from: bomLength, bigEndian: encoding == .utf16BE)
         case .utf32BE, .utf32LE:
-            utf8 = try transcodeUTF32(bytes.span, from: bomLength, bigEndian: encoding == .utf32BE)
+            utf8 = try transcodeUTF32(bytes, from: bomLength, bigEndian: encoding == .utf32BE)
         }
-        try validate(utf8.span)
+        try validate(utf8)
         return utf8
     }
 
     /// Checks that `bytes` is well-formed UTF-8 made of YAML printable characters (`c-printable`, YAML 1.2 §5.1).
-    static func validate(_ bytes: Span<UInt8>) throws(YAML.Error) {
+    static func validate(_ bytes: [UInt8]) throws(YAML.Error) {
         var index = 0
         let count = bytes.count
         while index < count {
@@ -92,7 +92,7 @@ enum Input {
     }
 
     private static func transcodeUTF16(
-        _ bytes: Span<UInt8>, from start: Int, bigEndian: Bool
+        _ bytes: [UInt8], from start: Int, bigEndian: Bool
     ) throws(YAML.Error)
         -> [UInt8]
     {
@@ -121,7 +121,7 @@ enum Input {
     }
 
     private static func transcodeUTF32(
-        _ bytes: Span<UInt8>, from start: Int, bigEndian: Bool
+        _ bytes: [UInt8], from start: Int, bigEndian: Bool
     ) throws(YAML.Error)
         -> [UInt8]
     {
@@ -148,12 +148,19 @@ enum Input {
         for unit in Unicode.UTF8.encode(scalar)! { output.append(unit) }
     }
 
-    private static func invalid(_ message: String, _ bytes: Span<UInt8>, _ offset: Int) -> YAML.Error {
+    /// `bytes` as a string, or `nil` when they are not well-formed UTF-8.
+    static func string(validating bytes: [UInt8]) -> String? {
+        // Not `String(validating:as:)`, which needs macOS 15. Decoding repairs malformed bytes, so the text then differs.
+        let text = String(decoding: bytes, as: Unicode.UTF8.self)
+        return text.utf8.elementsEqual(bytes) ? text : nil
+    }
+
+    private static func invalid(_ message: String, _ bytes: [UInt8], _ offset: Int) -> YAML.Error {
         YAML.Error(.invalidInput, message, at: location(of: offset, in: bytes))
     }
 
     /// The line and column of a byte offset, counted from the start.
-    static func location(of offset: Int, in bytes: Span<UInt8>) -> YAML.SourceLocation {
+    static func location(of offset: Int, in bytes: [UInt8]) -> YAML.SourceLocation {
         var line = 1
         var column = 1
         var index = 0

@@ -4,13 +4,13 @@ import PackageDescription
 let package = Package(
     name: "swift-yaml",
     platforms: [
-        // `Span`, `RawSpan`, `UTF8Span` and `InlineArray` ship in the OS 26 standard library.
+        // `Span` itself works on these; `Array.span` needs OS 26, so the library doesn't use it.
         // Linux, Windows, Android and WebAssembly have no deployment floor.
-        .macOS(.v26),
-        .iOS(.v26),
-        .tvOS(.v26),
-        .watchOS(.v26),
-        .visionOS(.v26),
+        .macOS(.v13),
+        .iOS(.v16),
+        .tvOS(.v16),
+        .watchOS(.v9),
+        .visionOS(.v1),
     ],
     products: [
         // YAML 1.2 (RFC 9512): parser, events, nodes, an order-preserving value, emitter and Codable.

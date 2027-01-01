@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- Apple platforms down to macOS 13, iOS 16, tvOS 16, watchOS 9 and visionOS 1, instead of OS 26.
+- Every byte entry point also takes a `[UInt8]`: `YAML.Value(parsing:)`, `YAML.Value.parseAll(bytes:)`,
+  `YAML.Document.parse(bytes:)`, `YAML.Document.parseAll(bytes:)`, `YAML.Parser(bytes:)` and
+  `YAML.Decoder.decode(_:from:)`. It is the way in where `Array.span` and `Data.span` don't exist, before OS 26.
+
 ## 1.0.2
 
 Fixes a hang on malformed input and reads YAML faster, with the same API. Updating is recommended for anything that

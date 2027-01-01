@@ -57,7 +57,7 @@ extension YAML {
             if bytes.starts(with: [0xEF, 0xBB, 0xBF]) { bytes.removeFirst(3) }
             var failure: YAML.Error?
             do throws(YAML.Error) {
-                try Input.validate(bytes.span)
+                try Input.validate(bytes)
             } catch {
                 failure = error.withSourceLine(from: bytes, endIndex: bytes.count)
             }
@@ -65,7 +65,7 @@ extension YAML {
         }
 
         /// Parses bytes in any of the encodings YAML allows.
-        init(bytes: [UInt8], options: YAML.Options = .default) {
+        public init(bytes: [UInt8], options: YAML.Options = .default) {
             do throws(YAML.Error) {
                 self.init(validatedUTF8: try Input.utf8(from: bytes), error: nil, options: options)
             } catch {

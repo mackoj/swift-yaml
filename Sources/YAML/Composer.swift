@@ -229,7 +229,7 @@ extension YAML.Document {
     }
 
     /// Parses the only document of `bytes` (UTF-8, UTF-16 or UTF-32); `nil` for a stream without documents.
-    static func parse(
+    public static func parse(
         bytes: [UInt8], options: YAML.Options = .default
     ) throws(YAML.Error) -> YAML.Document? {
         var composer = Composer(
@@ -259,7 +259,7 @@ extension YAML.Document {
     }
 
     /// Parses every document of `bytes` (UTF-8, UTF-16 or UTF-32).
-    static func parseAll(
+    public static func parseAll(
         bytes: [UInt8], options: YAML.Options = .default
     ) throws(YAML.Error) -> [YAML.Document] {
         var composer = Composer(

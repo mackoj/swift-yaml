@@ -1007,7 +1007,7 @@ private enum Manifest289 {
 
     // Yams: PerformanceTests.testUsingLoadWithUTF16
     @Test func usingLoadWithUTF16() throws {
-        try checkLoad(try YAML.Value(parsing: Manifest289.utf16.span))
+        try checkLoad(try YAML.Value(parsing: Manifest289.utf16))
     }
 
     // Yams: PerformanceTests.testUsingComposeWithUTF8
@@ -1017,7 +1017,7 @@ private enum Manifest289 {
 
     // Yams: PerformanceTests.testUsingComposeWithUTF16
     @Test func usingComposeWithUTF16() throws {
-        try checkCompose(try YAML.Document.parse(bytes: Manifest289.utf16.span))
+        try checkCompose(try YAML.Document.parse(bytes: Manifest289.utf16))
     }
 
     // Yams: PerformanceTests.testUsingSwiftDecodableWithUTF8
@@ -1027,7 +1027,7 @@ private enum Manifest289 {
 
     // Yams: PerformanceTests.testUsingSwiftDecodableWithUTF16
     @Test func usingSwiftDecodableWithUTF16() throws {
-        try checkDecodable(try YAML.Decoder().decode(Manifest289.Manifest.self, from: Manifest289.utf16.span))
+        try checkDecodable(try YAML.Decoder().decode(Manifest289.Manifest.self, from: Manifest289.utf16))
     }
 
     // Emitting the large document and reading it back gives the same value.
